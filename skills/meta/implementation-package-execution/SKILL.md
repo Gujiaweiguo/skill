@@ -22,7 +22,7 @@ docs → 项目仓 released implementation-package 的**项目仓侧标准执行
    - 包体「目标仓」= 当前仓（resolver 给出的 `code_root` 绝对路径比对）；
    - resolver 公司/产品上下文可解析且与包一致（company_id / product_id）；
    - 同 `package_id` 的回执通过消费状态判定：pending 且 `package_consumed=false`、无执行完成证据的预创建空桩可继续；已消费、终态或含执行完成证据的回执拒绝重跑。
-3. **preflight**：HEAD / origin 指针、工作区干净度、输入锚点（docs 文件 SHA-256）核对；门禁命令与证据路径**从本仓 AGENTS.md / Makefile 自读**——不硬编码任何产品的命令或路径。
+3. **preflight**：HEAD / origin 指针、工作区干净度、按执行协议 §1 核对输入锚点和当前适用性；门禁命令与证据路径**从本仓 AGENTS.md / Makefile 自读**——不硬编码任何产品的命令或路径。
 4. **解析执行模式/change 策略**（缺字段按兼容默认 `autonomous-batch` + `consume-existing`，与 v1.x apply-existing 行为一致）：
    - `execution_mode: plan-and-apply` 和/或 `change_policy: create-or-consume` 时，包体**必须**附带封闭 `allowed_change_ids` 清单——缺失即拒绝执行并回呼（fail closed）；清单内 change 可在包内波次 scope 集合内创建/补齐 OpenSpec proposal/design/tasks/spec；
    - `consume-existing`（默认）下发现波次声明的 change 不存在 → 回呼，不自行创建；
