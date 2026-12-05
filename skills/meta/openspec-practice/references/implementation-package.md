@@ -56,9 +56,41 @@ Owner 对交接包摘要提出修改意见时：修改后重新生成/更新 rel
 
 两条红线不变：release 时点 `owner_decisions` 禁 `pending`；**推荐不是裁决**，不得默认采纳。
 
+### 签发路径检查
+
+在首次交付或刷新 `released` 包前执行本节。可以在临时 worktree 编写和核验。交接入口与 docs 输入锚点统一使用 docs 主工作区根目录下的绝对路径，项目仓输入锚点使用实际目标仓路径。以 `git worktree list --porcelain` 的首条 `worktree` 记录确定主工作区根目录，结合 resolver 确认公司和产品。交接包与配套回执约定落在 `<docs 主工作区>/<公司>/30-products/<产品>/reconciliation/`。已有回执空桩时，与包一起核对。只约定后续回执路径时，核对路径即可。
+
+将 `docs_root`（主工作区绝对路径）、`company_id`、`product_id`、`batch`、`release_commit`（签发提交）、`package_rel` 和可选的 `reservation_rel` 代入以下检查。相对路径从 docs 主工作区根目录起算，`reservation_rel` 只在有预创建回执时填写。逐个核对正式路径上可读取的文件与签发提交字节。仅有 Git 对象而本地绝对路径缺文件或字节不同，仍视为交接入口未就绪。
+
+```bash
+set -euo pipefail
+main_record=$(git -C "$docs_root" worktree list --porcelain | sed -n '1p')
+test "$main_record" = "worktree $docs_root"
+for component in "$company_id" "$product_id" "$batch"; do
+  [[ "$component" =~ ^[[:alnum:]][[:alnum:]_.-]*$ ]]
+done
+reconciliation="$company_id/30-products/$product_id/reconciliation"
+test "$package_rel" = "$reconciliation/implementation-package-$batch.md"
+check_delivery_file() {
+  local rel=$1 path="$docs_root/$1"
+  test -f "$path"
+  test "$(realpath -e -- "$path")" = "$path"
+  git -C "$docs_root" show "$release_commit:$rel" | cmp - "$path"
+}
+check_delivery_file "$package_rel"
+if [[ -n ${reservation_rel:-} ]]; then
+  test "$reservation_rel" = "$reconciliation/implementation-return-$batch.json"
+  check_delivery_file "$reservation_rel"
+fi
+```
+
+按硬规则 4 复验每条输入锚点，包括本批裁定引用的台账。docs 路径逐条核对属于 docs 主工作区且不经过 `.slim/worktrees/` 或其他临时 worktree，去掉该根目录前缀得到 `anchor_rel`。按该行列出的提交，在所属仓执行 `git -C "$anchor_repo" show "$anchor_commit:$anchor_rel" | sha256sum`（启用 `pipefail`），将结果与该行 SHA-256 比对。锚点的绝对路径用于定位，哈希取指定提交中的字节。
+
+发现入口缺失、路径偏离、签发文件字节不同或输入锚点不匹配时，列出具体路径和失败原因，暂停交付及输出执行命令。发布和同步按 docs 仓既有授权办理。本检查适用于新交付和刷新，历史实际消费记录按下文勘误模式处理。
+
 ### 默认交付物（released 时）
 
-released 实施包（含默认直接 released 的正式包）交付**同一条回复同时输出**：
+通过[签发路径检查](#签发路径检查)后，released 实施包交付**同一条回复同时输出**：
 
 1. **交接包路径**：包本体（`implementation-package-<batch>.md`）+ 配套回执约定（`implementation-return-<batch>.json`，executed 后由项目侧回填）的绝对路径；
 2. **项目仓启动段**：目标项目仓会话启动用的入口内容，按目标仓是否接入标准 skill 二选一——

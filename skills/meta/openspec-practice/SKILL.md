@@ -70,7 +70,7 @@ merchant-*/platform-*/tenancy 等 scope 族）已纳入产品实现基线——�
 | `消费模块 PRD <路径>，目标 <项目>` | 模块 PRD 绝对路径，目标项目名或路径 | `references/artifact-to-changes.md` |
 | `消费 UI 方案 <路径>，目标 <项目>` | UI 方案 / backlog 绝对路径，目标项目名或路径 | `references/artifact-to-changes.md` |
 | `消费治理 Plan <路径>，目标 <项目>` | 治理 Plan / 审计报告绝对路径，目标项目名或路径 | `references/artifact-to-changes.md` |
-| `出实施包 [产品/批次]` | 已有 PRD/增量 PRD/基线与目标产品上下文；批次不明确时由会话询问。基线充分且无未决业务决策时默认直接生成 released 正式包，摘要+路径+启动段同条输出 | `references/implementation-package.md` + `references/cross-repo-handoff.md` |
+| `出实施包 [产品/批次]` | 已有 PRD/增量 PRD/基线与目标产品上下文；批次不明确时由会话询问。基线充分且无未决业务决策时默认直接生成 released 正式包，通过[签发路径检查](references/implementation-package.md#签发路径检查)后同条输出摘要、路径和启动段 | `references/implementation-package.md` + `references/cross-repo-handoff.md` |
 | `整理 active changes` | 项目路径 | `references/active-change-triage.md` |
 | `检查多 scope` | 仓库路径 | `references/multi-scope.md` |
 | `归档漂移审计 <change>` | archived change 路径或 change id | `references/archive-drift.md` |
