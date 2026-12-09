@@ -102,7 +102,7 @@ def is_enabled(project: str) -> bool:
 
 
 def resolve_capability_map_path(config: Mapping[str, Any]) -> Path | None:
-    """Resolve ``capability_map``; ``$COMPANY_BASE`` / ``$LANLNK_BASE`` expand to the company base."""
+    """Resolve a capability map from a company base or the skill references directory."""
     raw = config.get("capability_map")
     if not isinstance(raw, str) or not raw.strip():
         return None
@@ -113,7 +113,9 @@ def resolve_capability_map_path(config: Mapping[str, Any]) -> Path | None:
             return None
         for token in _BASE_TOKENS:
             text = text.replace(token, base)
-    return Path(text)
+        return Path(text)
+    path = Path(text)
+    return path if path.is_absolute() else _SKILL_ROOT / "references" / path
 
 
 def load_capability_map(config: Mapping[str, Any]) -> tuple[dict[str, Any] | None, list[str]]:

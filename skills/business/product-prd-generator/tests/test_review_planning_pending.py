@@ -197,3 +197,17 @@ def test_planning_wording_says_input_is_empty_when_it_is(tmp_path: Path) -> None
     ))
     assert _EMPTY_INPUT_NOTE + "；55 项能力是目标蓝图" in brief
     assert "历史系统参考资料" not in brief
+
+
+def test_lnkmember_archive_review_uses_capability_ids_without_priority() -> None:
+    report = review.build_report(_reconcile(
+        "lnkmember",
+        {**_capability("unmapped"), "implementation_status": "unknown", "confidence": "low"},
+        {**_capability("slice", "partial"), "implementation_status": "partial"},
+        {**_capability("covered", "existing"), "implementation_status": "existing"},
+    ))
+    text = review.render_report(report)
+    assert "## 归档部分覆盖\n- [ ] `slice`" in text
+    assert "## 实现证据待核实\n- [ ] `unmapped`" in text
+    assert "高优先级" not in text
+    assert "`covered`" not in text

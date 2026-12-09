@@ -1006,7 +1006,12 @@ def to_json(result: ReconcileResult) -> dict[str, object]:
                 "evidence_provenance": cap.evidence_provenance,
                 "roadmap_seeded": cap.roadmap_seeded,
                 "gaps": list(cap.gaps),
-                "evidence": [{"kind": e.kind, "ref": e.ref} for e in cap.evidence],
+                "evidence": [{"kind": e.kind, "ref": e.ref, **({"note": e.note} if result.project == "lnkmember" and e.note else {})} for e in cap.evidence],
+                **({
+                    "evidence_state": "not_scanned" if cap.reconciled_status == "present-unconfirmed" else "observed",
+                    "implementation_status": "unknown" if cap.reconciled_status == "present-unconfirmed" else cap.reconciled_status,
+                    **({"code_status": "unknown"} if cap.reconciled_status == "present-unconfirmed" else {}),
+                } if result.project == "lnkmember" else {}),
             }
             for cap in result.capabilities
         ],

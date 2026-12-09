@@ -1,32 +1,41 @@
 project: lnkmember
 description: >-
-  LnkMember 零售会员 CRM 产品代码基线。代码仓 /opt/code/lnkmember 已建仓但为空
-  （2026-11-27 核对：0 个受控文件、0 个提交、无 openspec/specs）。当前没有任何
-  业务代码或技术骨架：不得凭空声明任何代码能力，禁止用静态关键词扫描或 lnkcrm
-  的在研实现替代本产品的实现基线。canonical 业务本体已建立
-  （30-products/lnkmember/ontology/ontology.yaml v1.1，10 模块 / 55 子功能 / 55 能力）。
-  全部能力的 implementation status 为 unknown；业务能力保持"目标能力、代码基线未建立"，
-  不记为 missing。业务实现扫描待首批 change 归档后另行启用。
+  LnkMember 零售会员 CRM 产品代码基线。代码仓 /opt/code/lnkmember 已从空仓进入
+  「骨架 + 逐切片归档」阶段：三个工程基座 change（bootstrap 单测/集成/E2E）与
+  W-M1 起的全部业务切片均已验证、归档并推送（详见 docs 仓产品 INDEX）。canonical
+  业务本体为 30-products/lnkmember/ontology/ontology.yaml v1.2（10 域 56 能力）。
+  不得凭空声明任何未归档验证的能力；禁止用静态关键词扫描或 lnkcrm 在研实现替代
+  本产品的实现基线。业务能力状态走归档证据驱动口径（见下 archive_evidence_driven），
+  由显式能力映射 + 归档目录 + SHA 绑定门禁证据驱动；未映射能力保持
+  present-unconfirmed（目标能力，业务实现未扫描）。
 specs:
   path: openspec/specs
-  # 当前为空仓，没有可排除的 scope。技术骨架 scope 建立后，如不属业务能力，
-  # 在此排除（参照 code-map-rules-lnkretail.yaml 的做法与适用边界说明）。
-  exclude: []
+  # 工程基座 scope 不是业务能力，不参与业务能力对账（参照 lnkretail 的做法与
+  # 适用边界说明）：repository-foundation / local-quality-gates /
+  # change-archive-verification / integration-test-environment / e2e-test-layer。
+  # workflow 为跨域业务支撑（审批工作流），保留为 spec 证据；归档证据驱动口径下
+  # scope ID 不进能力清单，无能力映射时自然不晋升，故不排除。
+  exclude:
+    - repository-foundation
+    - local-quality-gates
+    - change-archive-verification
+    - integration-test-environment
+    - e2e-test-layer
 matrix:
   enabled: false
 future_scanners:
   direct_runtime_sources:
     enabled: false
-    note: 无业务代码（代码仓为空），禁止使用静态关键词扫描替代实现基线。
+    note: 归档证据驱动口径不启用代码扫描；能力状态只由显式映射 + 归档门禁证据驱动。
   tests:
     enabled: false
-    note: 业务测试待首批 change 归档后另行配置扫描。
+    note: 归档证据驱动口径不启用测试扫描；交付验证以归档 verification-report 为准。
 direct_code:
   enabled: false
-  note: 代码仓为空，不启用直接代码扫描。
+  note: 归档证据驱动口径不启用直接代码扫描。
 direct_tests:
   enabled: false
-  note: 代码仓为空，不启用测试扫描。
+  note: 归档证据驱动口径不启用测试扫描。
 exclude_paths:
   - "**/.git/**"
   - "**/.opencode/**"
@@ -40,3 +49,13 @@ exclude_paths:
 # 规划能力由 canonical ontology/PRD 管理（30-products/lnkmember/ontology/），
 # 不自动注入 missing。
 ontology_roadmap_seeding: false
+
+# 归档证据驱动口径（lnkmember，2026-12-09 起启用；机制同 lnkretail D-020 第 14 项）：
+# 业务切片已归档，specs 基线不再为空，空基线播种口径失效。启用后能力清单重建为
+# 本体能力清单，状态只由显式能力映射 + 归档目录 + SHA 绑定门禁证据驱动；scope ID
+# 不进清单，不启用代码扫描。映射文件随本 skill references 维护（lnkmember 专用，
+# 相对 references 目录解析）；条目来源＝docs 仓产品 INDEX 与已回执的对账记录，
+# 新增或修改条目前须有 Owner 的回写裁定。
+archive_evidence_driven:
+  enabled: true
+  capability_map: archive-capability-map-lnkmember.yaml

@@ -23,6 +23,7 @@ class ReviewItem:
 class ReviewReport:
     project: str
     items: tuple[ReviewItem, ...]
+    archive_review: bool = False
 
 
 def _load_json(path: str) -> Mapping[str, object]:
@@ -109,6 +110,9 @@ def build_report(reconcile: Mapping[str, object]) -> ReviewReport:
     project = str(reconcile.get("project", "商管系统"))
     items: list[ReviewItem] = []
     capabilities = reconcile.get("capabilities", [])
+    archive_review = project == "lnkmember" and isinstance(capabilities, list) and any(
+        isinstance(cap, Mapping) and "implementation_status" in cap for cap in capabilities
+    )
     if isinstance(capabilities, list):
         for capability in capabilities:
             if not isinstance(capability, Mapping):
@@ -118,6 +122,16 @@ def build_report(reconcile: Mapping[str, object]) -> ReviewReport:
             has_gaps = isinstance(gaps, list) and len(gaps) > 0
             status = str(capability.get("reconciled_status", "missing"))
             provenance = str(capability.get("evidence_provenance", ""))
+            if archive_review:
+                if status == "partial":
+                    items.append(replace(_build_item(capability), priority="归档部分覆盖",
+                                         suggestion="复核各归档的覆盖范围，剩余产品范围由 OPC 裁定。"))
+                elif capability.get("implementation_status") == "unknown":
+                    items.append(replace(_build_item(capability), priority="实现证据待核实",
+                                         problem="本体已定义，本轮未取得可确认实现的归档映射证据。",
+                                         reason="implementation_status=unknown",
+                                         suggestion="有新增证据时核对能力映射与归档门禁。"))
+                continue
             if provenance in {"spec-only", "archive-only", "archive-and-spec-only"}:
                 items.append(_build_item(capability))
                 continue
@@ -151,9 +165,9 @@ def build_report(reconcile: Mapping[str, object]) -> ReviewReport:
     # 硬编码四条产品待确认项，lnkmember 首版生成（2026-11-27）把 LnkRetail 的条目原样
     # 带进自己的清单，且硬编码副本相对产品台账已过时——产品级待确认项只留在产品侧，
     # 这里只追加一条指针。
-    if capabilities and statuses == {"present-unconfirmed"}:
+    if not archive_review and capabilities and statuses == {"present-unconfirmed"}:
         items.append(_planning_pending_pointer_item(project))
-    return ReviewReport(project=project, items=tuple(items))
+    return ReviewReport(project=project, items=tuple(items), archive_review=archive_review)
 
 
 def render_report(report: ReviewReport) -> str:
@@ -162,7 +176,11 @@ def render_report(report: ReviewReport) -> str:
         grouped.setdefault(item.priority, []).append(item)
 
     lines = ["# 待确认项", ""]
-    for priority in ("高优先级", "中优先级", "低优先级"):
+    groups = ("高优先级", "中优先级", "低优先级")
+    if report.archive_review:
+        groups = ("归档部分覆盖", "实现证据待核实")
+        lines.extend(["按证据覆盖分组。路线图与跨产品契约的裁定见产品侧开放事项台账。", ""])
+    for priority in groups:
         lines.append(f"## {priority}")
         items = grouped.get(priority, [])
         if not items:
@@ -172,7 +190,7 @@ def render_report(report: ReviewReport) -> str:
         for item in items:
             lines.extend(
                 [
-                    f"- [ ] 项目：{report.project}",
+                    f"- [ ] `{item.title}`" if report.archive_review else f"- [ ] 项目：{report.project}",
                     f"  - 问题：{item.problem}",
                     f"  - 理由：{item.reason}",
                     f"  - 证据：{item.evidence}",

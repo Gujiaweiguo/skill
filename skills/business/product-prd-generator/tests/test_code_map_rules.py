@@ -68,6 +68,118 @@ def test_rules_returns_dict_with_required_keys():
         assert rules["ontology_roadmap_seeding"] is False, f"Project {project}: default flag must be False"
 
 
+# ─── lnkmember（2026-12-09）：归档证据驱动口径规则 + 能力映射 fixture ─────
+
+
+_LNKMEMBER_ENGINEERING_EXCLUDES = {
+    "repository-foundation",
+    "local-quality-gates",
+    "change-archive-verification",
+    "integration-test-environment",
+    "e2e-test-layer",
+}
+
+# 期望映射到的能力集合（与 canonical ontology v1.2 的 capability ID 一一对应）
+_LNKMEMBER_MAPPED_CAPABILITIES = {
+    "member-profile-and-data",
+    "member-registration-and-identity",
+    "member-tags",
+    "member-level-and-benefits",
+    "points-ledger",
+    "points-earning-channels",
+    "admin-authn-and-account",
+    "coupon-template",
+    "targeted-coupon-push",
+    "member-coupon-query",
+}
+
+
+def test_rules_lnkmember_archive_evidence_driven_opt_in():
+    """lnkmember 启用归档证据驱动口径：specs 排除五个工程 scope（workflow 为跨域
+    业务支撑保留为 spec 证据），direct 扫描与 matrix 全部禁用，能力映射文件指向
+    references 内的 lnkmember 专用文件（相对 skill references 目录解析）。"""
+    import re
+
+    rules = _load_code_map_rules("lnkmember", SKILL_ROOT)
+    assert rules["project"] == "lnkmember"
+    assert rules["matrix"]["enabled"] is False
+    assert rules["future_scanners"]["direct_runtime_sources"]["enabled"] is False
+    assert rules["future_scanners"]["tests"]["enabled"] is False
+    assert rules["direct_code"]["enabled"] is False
+    assert rules["direct_tests"]["enabled"] is False
+    assert rules["ontology_roadmap_seeding"] is False
+    assert set(rules["specs"]["exclude"]) == _LNKMEMBER_ENGINEERING_EXCLUDES
+    assert "workflow" not in rules["specs"]["exclude"]  # 跨域业务支撑，保留为 spec 证据
+    config = rules["archive_evidence_driven"]
+    assert config["enabled"] is True
+    map_name = config["capability_map"]
+    assert isinstance(map_name, str) and map_name == "archive-capability-map-lnkmember.yaml"
+    # 相对 skill references 目录的文件真实存在；不得携带 $COMPANY_BASE 等基座变量
+    assert not re.search(r"\$|COMPANY_BASE|LANLNK_BASE", map_name)
+    assert (SKILL_ROOT / "references" / map_name).is_file()
+
+
+def test_lnkmember_capability_map_fixture_shape():
+    """references/archive-capability-map-lnkmember.yaml 的形状守卫：product_id、
+    40 位 verification_sha、<日期>-<change_id> 目录名、coverage 只有
+    member-coupon-query 记 full（MD-038，能力本体与切片一一对应）其余全 partial、
+    映射能力集合与期望一致。"""
+    import re
+
+    import yaml
+
+    map_path = SKILL_ROOT / "references" / "archive-capability-map-lnkmember.yaml"
+    data = yaml.safe_load(map_path.read_text(encoding="utf-8"))
+    assert data["product_id"] == "lnkmember"
+    changes = data["changes"]
+    assert isinstance(changes, list) and len(changes) >= 19
+    mapped: set[str] = set()
+    full_ids: set[str] = set()
+    for entry in changes:
+        change_id = entry["change_id"]
+        archive_name = Path(entry["archive_dir"]).name
+        match = re.fullmatch(r"\d{4}-\d{2}-\d{2}-(?P<cid>[A-Za-z0-9][A-Za-z0-9-]*)", archive_name)
+        assert match is not None, f"{change_id}: archive_dir 目录名须为 <日期>-<change_id>"
+        assert match.group("cid") == change_id
+        sha = entry["gate_evidence"]["verification_sha"]
+        assert re.fullmatch(r"[0-9a-f]{40}", sha), f"{change_id}: verification_sha 须为 40 位"
+        assert entry["gate_evidence"].get("verified_by")
+        for item in entry["capabilities"]:
+            assert item["id"] in _LNKMEMBER_MAPPED_CAPABILITIES, f"{change_id}: 未知能力 {item['id']}"
+            assert item["coverage"] in ("full", "partial")
+            assert item.get("scope")
+            mapped.add(item["id"])
+            if item["coverage"] == "full":
+                full_ids.add(item["id"])
+    assert mapped == _LNKMEMBER_MAPPED_CAPABILITIES
+    # 仅 member-coupon-query（MD-038）记 full；其余已验证切片一律 partial（保守口径）
+    assert full_ids == {"member-coupon-query"}
+
+
+def test_lnkmember_capability_map_gates_pass_on_real_repo():
+    """真实 /opt/code/lnkmember 端到端门禁核验：映射的每个归档 change 都须通过
+    evaluate_gate（归档目录齐全、tasks 全勾、verification_sha 出现在归档
+    verification-report 且是 HEAD 祖先）。fail closed：任一不通过即测试失败。"""
+    import unittest
+
+    from product_prd_generator.archive_status import evaluate_gate, is_enabled
+
+    code_root = Path("/opt/code/lnkmember")
+    if not code_root.is_dir():
+        raise unittest.SkipTest("真实 /opt/code/lnkmember 不在本机（CI 跳过）")
+    assert is_enabled("lnkmember") is True
+    import yaml
+
+    map_path = SKILL_ROOT / "references" / "archive-capability-map-lnkmember.yaml"
+    data = yaml.safe_load(map_path.read_text(encoding="utf-8"))
+    failures = []
+    for entry in data["changes"]:
+        gate = evaluate_gate(entry, code_root)
+        if not gate.ok:
+            failures.append(f"{entry['change_id']}: {gate.reason}")
+    assert not failures, "lnkmember 能力映射门禁核验未全部通过：\n" + "\n".join(failures)
+
+
 # ─── lnkcard（2026-10-26 onboarding）：空基线扫描规则 ───────────────────
 
 

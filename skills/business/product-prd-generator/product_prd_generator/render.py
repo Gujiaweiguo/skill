@@ -196,7 +196,7 @@ def _render_project_context(
     extra = f"\n{dirty_note}" if dirty_note else ""
     pu = stats.get("present-unconfirmed", 0)
     pu_line = f" / present-unconfirmed {pu}" if pu else ""
-    pu_row = f"\n| present-unconfirmed（目标能力，代码基线未建立） | {pu} |" if pu else ""
+    pu_row = f"\n| present-unconfirmed（目标能力，实现证据待核实） | {pu} |" if pu else ""
     return f"""## 1. 背景
 
 - 项目：{project}
@@ -458,18 +458,39 @@ def _render_feature_list(
         "high_confidence_count": sum(cap.get("confidence") == "high" for cap in capabilities),
     }
     front_matter = yaml.safe_dump(metadata, allow_unicode=True, sort_keys=False)
-    lines = ["# 功能清单", "", "| 功能名 | 状态 | 置信度 | 证据数 |", "|---|---|---|---|"]
+    lines = ["# 功能清单", ""]
+    if project == "lnkmember":
+        lines.extend(["| 能力 ID | evidence_state | implementation_status | 置信度 | 证据数 |",
+                      "|---|---|---|---|---|"])
+    else:
+        lines.extend(["| 功能名 | 状态 | 置信度 | 证据数 |", "|---|---|---|---|"])
     for cap in capabilities:
         name = cap.get("name", cap.get("id", ""))
         status = cap.get("reconciled_status", "missing")
         confidence = cap.get("confidence", "low")
         evidence_count = len(cap.get("evidence", []))
-        lines.append(f"| {name} | {status} | {confidence} | {evidence_count} |")
+        if project == "lnkmember":
+            evidence_state = cap.get("evidence_state", "not_scanned")
+            implementation_status = cap.get("implementation_status", "unknown")
+            lines.append(f"| `{cap['id']}` | {evidence_state} | {implementation_status} | {confidence} | {evidence_count} |")
+        else:
+            lines.append(f"| {name} | {status} | {confidence} | {evidence_count} |")
     return f"---\n{front_matter}---\n\n" + "\n".join(lines) + "\n"
 
 
-def _render_gap_analysis(capabilities: list[dict[str, Any]], planning: bool = False) -> str:  # noqa: ANY_OK
+def _render_gap_analysis(capabilities: list[dict[str, Any]], planning: bool = False, *, project: str = "") -> str:  # noqa: ANY_OK
     gapped = [cap for cap in capabilities if cap.get("gaps")]
+    if project == "lnkmember":
+        partial = [cap for cap in capabilities if cap.get("implementation_status") == "partial"]
+        pending = [cap for cap in capabilities if cap.get("implementation_status") == "unknown"]
+        lines = ["# 差距分析", "", f"## 归档部分覆盖（{len(partial)} 项）", "",
+                 "以下范围按各归档记录。剩余场景的实现状态待核实。", ""]
+        for cap in partial:
+            lines.append(f"- **{cap['id']}** › " + "；".join(cap.get("gaps", [])))
+        lines.extend(["", f"## 实现证据待核实（{len(pending)} 项）", "",
+                      "本体已定义这些能力，本轮未取得可确认实现的归档映射证据。"
+                      "实现状态为 `unknown`。逐项见 [待确认项](../review/pending-items.md)。"])
+        return "\n".join(lines) + "\n"
     lines = ["# 差距分析", "", f"共 {len(gapped)} 项存在差距。", ""]
     if not gapped and planning:
         pu = sum(1 for cap in capabilities if cap.get("reconciled_status") == "present-unconfirmed")
@@ -487,12 +508,16 @@ def _render_gap_analysis(capabilities: list[dict[str, Any]], planning: bool = Fa
     return "\n".join(lines) + "\n"
 
 
-def _render_evidence_table(capabilities: list[dict[str, Any]]) -> str:  # noqa: ANY_OK
+def _render_evidence_table(capabilities: list[dict[str, Any]], *, project: str = "") -> str:  # noqa: ANY_OK
     lines = ["# 需求证据表", "", "| 功能名 | 证据类型 | 证据引用 |", "|---|---|---|"]
     for cap in capabilities:
         name = cap.get("name", cap.get("id", ""))
         for ev in cap.get("evidence", []):
-            lines.append(f"| {name} | {ev.get('kind', '')} | {ev.get('ref', '')} |")
+            ref = ev.get("ref", "")
+            if project == "lnkmember" and ev.get("note"):
+                ref = f"{ref}（{ev['note']}）"
+            lines.append(f"| {name} | {ev.get('kind', '')} | {_md_cell(ref)} |" if project == "lnkmember"
+                         else f"| {name} | {ev.get('kind', '')} | {ref} |")
     return "\n".join(lines) + "\n"
 
 
@@ -677,6 +702,14 @@ def _planning_changes_reason(scan_coverage: object) -> str:
 def _render_prd_handoff(inputs: RenderInputs, output_dir: Path, code_root: str, planning: bool = False) -> str:
     project = str(inputs.reconcile.get("project", "商管系统"))
     capabilities = inputs.reconcile.get("capabilities", [])
+    if project == "lnkmember":
+        return (
+            "# LnkMember 产品级基线评审入口\n\n"
+            "OPC 审阅与独立实施授权均待确认。\n\n"
+            "- [产品 PRD 候选](产品PRD.md)\n"
+            "- [功能清单](功能清单.md) / [需求证据表](需求证据表.md) / [差距分析](差距分析.md)\n"
+            "- [能力证据待确认项](../review/pending-items.md)\n"
+        )
     stats = _status_stats(capabilities)
     changes = _build_handoff_changes(capabilities)
     planning = planning or _is_planning_mode(capabilities, inputs.doc_map)
@@ -711,7 +744,7 @@ def _render_prd_handoff(inputs: RenderInputs, output_dir: Path, code_root: str, 
         f"| existing | {stats.get('existing', 0)} |",
         f"| partial | {stats.get('partial', 0)} |",
         f"| missing | {stats.get('missing', 0)} |",
-        f"| present-unconfirmed（目标能力，代码基线未建立） | {stats.get('present-unconfirmed', 0)} |",
+        f"| present-unconfirmed（目标能力，实现证据待核实） | {stats.get('present-unconfirmed', 0)} |",
         f"| explicitly-not-do | {stats.get('explicitly-not-do', 0)} |",
         "",
         "## 4. 目标项目执行入口",
@@ -790,7 +823,7 @@ PRD 实施交接包：{handoff}
 def _write_handoff_outputs(inputs: RenderInputs, output_dir: Path, code_root: str) -> None:
     project = str(inputs.reconcile.get("project", "商管系统"))
     capabilities = inputs.reconcile.get("capabilities", [])
-    changes = _build_handoff_changes(capabilities)
+    changes = [] if project == "lnkmember" else _build_handoff_changes(capabilities)
     planning = _is_planning_mode(capabilities, inputs.doc_map)
     payload = {
         "project": project,
@@ -804,7 +837,10 @@ def _write_handoff_outputs(inputs: RenderInputs, output_dir: Path, code_root: st
         },
         "changes": changes,
     }
-    if planning and not changes:
+    if project == "lnkmember":
+        payload["changes_status"] = "pending-opc-review"
+        payload["handoff_boundary"] = "OPC baseline review only; implementation requires separate authorization."
+    elif planning and not changes:
         payload["changes_status"] = _PLANNING_CHANGES_STATUS
         payload["changes_reason"] = _planning_changes_reason(inputs.reconcile.get("scan_coverage"))
     (output_dir / "PRD实施交接包.md").write_text(
@@ -813,9 +849,11 @@ def _write_handoff_outputs(inputs: RenderInputs, output_dir: Path, code_root: st
     (output_dir / "suggested-openspec-changes.yaml").write_text(
         yaml.safe_dump(payload, allow_unicode=True, sort_keys=False), encoding="utf-8"
     )
-    (output_dir / "mi-consumption-prompt.md").write_text(
-        _render_mi_consumption_prompt(project, output_dir, code_root), encoding="utf-8"
+    prompt = (
+        "# LnkMember 评审候选\n\n后续实施以 OPC 裁定与独立实施授权为准。\n"
+        if project == "lnkmember" else _render_mi_consumption_prompt(project, output_dir, code_root)
     )
+    (output_dir / "mi-consumption-prompt.md").write_text(prompt, encoding="utf-8")
 
 
 def _render_unmatched_requirements(  # noqa: ANY_OK
@@ -1214,6 +1252,8 @@ def _render_blueprint_modules(
         module_reqs[mod].append(req)
     mod_names = list(modules.keys())
     lines = ["## 3. 业务模块详细设计", ""]
+    if project == "lnkmember":
+        lines.extend(["以下场景来自产品本体。能力级归档覆盖见功能清单与差距分析。", ""])
 
     # Load field specs for resource management (商管 only; other products return {})
     field_specs = _load_field_specs(project)
@@ -1242,6 +1282,10 @@ def _render_blueprint_modules(
             lines.append(f"**关键词**：{', '.join(str(a) for a in aliases[:6])}")
             lines.append("")
         header = f"**需求**：{len(reqs)} 条 | **能力**：{len(mod_caps)} 项（✅{existing_count} / ❌{missing_count}）"
+        if project == "lnkmember":
+            counts = Counter(cap.get("implementation_status", "unknown") for cap in mod_caps)
+            distribution = " / ".join(f"{key} {counts[key]}" for key in ("existing", "partial", "unknown"))
+            header = f"**能力**：{len(mod_caps)} 项（{distribution}）"
         if mod_tables:
             header += f" | **数据表**：{len(mod_tables)} 张"
         lines.append(header)
@@ -1322,7 +1366,10 @@ def _render_blueprint_modules(
                     lines.append(f"> **{sc_name}**")
                     lines.append(f"> {sc_desc}")
                     if sc_source:
-                        lines.append(f"> — 来源：{sc_source} | 状态：{icon} {status}")
+                        source_line = f"> — 本体来源：{sc_source}" if project == "lnkmember" else (
+                            f"> — 来源：{sc_source} | 状态：{icon} {status}"
+                        )
+                        lines.append(source_line)
                     lines.append("")
                 if sub_r:
                     lines.append("*客户需求证据*：")
@@ -1550,6 +1597,31 @@ def _render_engineering_notes(
     )
 
 
+def _lnkmember_baseline_sections(ontology: dict[str, Any], prd_root: Path) -> tuple[str, str]:
+    product_root = prd_root.parent
+    register = product_root / "reconciliation" / "owner-decisions-20261122.md"
+    sources = [
+        ("产品 PRD 权威入口", prd_root / "README.md"),
+        ("产品本体", product_root / "ontology" / "ontology.yaml"),
+        ("Owner 裁定与交付台账（含 §60–§65）", register),
+        ("「我的券」切片 PRD v1.0", prd_root / "increments" / "PRD-member-coupon-query-增量-v1.0.md"),
+        ("后台小批量定向发券切片 PRD v0.2", prd_root / "increments" / "PRD-targeted-coupon-batch-v0.2.md"),
+        ("开放事项台账", product_root / "reconciliation" / "open-items-ledger-20261123.md"),
+    ]
+    context = [
+        "## 产品级基线候选", "",
+        "公司 `lanlnk`，产品 `lnkmember`，治理模式 `initial/full`。产品级 PRD authority 待 OPC 审阅确定。",
+        "两个切片 PRD 分别保有其范围内的权威规则和验收。当前实现以绑定 SHA 的归档和显式能力映射为依据。",
+        "`member-coupon-query` 的完整覆盖仅适用于该本体能力。切片回写中的 `aligned / partial` 记录产品级覆盖。",
+        "直接代码与测试扫描关闭。`not_scanned / unknown` 表示本轮实现证据待核实。",
+        "真实微信、真机、nginx、生产初始化与部署属于投用事项，受控环境的归档验证仅覆盖其报告所列场景。", "",
+    ]
+    context.extend(f"- [{label}]({path})" if path.is_file() else f"- {label}待提供" for label, path in sources)
+    waves = ["## 6. 版本规划", "", "波次沿用 MD-006 与本体登记。域内优先级、实施时点及启动验收条件待 OPC 裁定。", ""]
+    waves.extend(f"- **{wave}** › {scope}" for wave, scope in ontology.get("waves", {}).items())
+    return "\n".join([*context, ""]), "\n".join([*waves, ""])
+
+
 def render_prd(inputs: RenderInputs, code_root: str = "") -> str:
     project = inputs.reconcile.get("project", "商管系统")
     capabilities = inputs.reconcile.get("capabilities", [])
@@ -1571,25 +1643,38 @@ def render_prd(inputs: RenderInputs, code_root: str = "") -> str:
         docs_input_empty=docs_input_empty,
     ))
     sources_desc, dirty_note = _baseline_notes(inputs.doc_map, code_root, inputs.reconcile.get("scan_coverage"))
+    context, wave_plan = ("", "")
+    if project == "lnkmember":
+        context, wave_plan = _lnkmember_baseline_sections(ontology, Path(inputs.docs_root))
+        review_brief = (
+            "## 0. OPC 审阅指南\n\n"
+            "1. 按功能清单核对归档覆盖，按差距分析复核各部分覆盖项的证据边界。\n"
+            "2. 结合本体目标与开放事项台账，裁定既定波次内的范围、顺序和启动条件。\n"
+            "3. 确认产品级基线的接受条件及后续证据更新方式。\n"
+        )
+        sources_desc = f"本体、切片 PRD、Owner 裁定及 SHA 门禁归档（{code_root}）"
     parts = [
         f"# {project} 产品 PRD\n",
+        context,
         review_brief,
         _render_project_context(str(project), stats, code_root, sources_desc, dirty_note),
-        _render_customer_summary(inputs.doc_map, planning, docs_input_empty),
+        _render_customer_summary(inputs.doc_map, planning, docs_input_empty) if project != "lnkmember" else "",
         _render_structure_summary(requirements),
         _render_blueprint_modules(requirements, capabilities, ontology, tables_by_mod, project=str(project)) if ontology else _render_requirement_list(requirements),
         _render_data_model_index(tables_by_mod, unmatched_tables),
         _render_approval_flow_evidence(requirements, inputs.docs_root),
-        _render_module_summary(requirements, project=str(project), planning=planning),
+        _render_module_summary(requirements, project=str(project), planning=planning) if project != "lnkmember" else "",
         "## 4. 功能清单",
         "",
         f"共 {len(capabilities)} 项能力，详见 [功能清单.md](功能清单.md)。",
         "",
         _render_engineering_notes(capabilities, ontology),
-        _render_unmatched_requirements(capabilities, planning, docs_input_empty),
-        _render_version_plan(capabilities),
+        ("## 5. 实现证据覆盖\n\n详见 [差距分析.md](差距分析.md)。\n" if project == "lnkmember"
+         else _render_unmatched_requirements(capabilities, planning, docs_input_empty)),
+        wave_plan or _render_version_plan(capabilities),
         _render_image_refs(capabilities),
-        _render_risks(capabilities),
+        ("## 8. 待确认项\n\n能力证据见 [待确认项](../review/pending-items.md)。"
+         "跨产品契约与开放事项沿用产品侧台账。\n" if project == "lnkmember" else _render_risks(capabilities)),
         "## 9. 附录",
         "",
         "- 差距分析详见 [差距分析.md](差距分析.md)",
@@ -1632,15 +1717,17 @@ def main() -> int:
         encoding="utf-8",
     )
     (output_dir / "竞品功能清单.md").write_text(render_competitor_feature_list(capabilities), encoding="utf-8")
-    (output_dir / "差距分析.md").write_text(_render_gap_analysis(capabilities, planning), encoding="utf-8")
-    (output_dir / "需求证据表.md").write_text(_render_evidence_table(capabilities), encoding="utf-8")
+    (output_dir / "差距分析.md").write_text(_render_gap_analysis(capabilities, planning, project=args.project), encoding="utf-8")
+    (output_dir / "需求证据表.md").write_text(_render_evidence_table(capabilities, project=args.project), encoding="utf-8")
     (output_dir / "需求清单.md").write_text(_render_requirement_list_file(requirements, planning), encoding="utf-8")
     docs_input_empty = planning and _docs_input_empty(inputs.doc_map, inputs.docs_root)
     pending_pointer = (
         reconciliation_pointer_for_project(str(inputs.reconcile.get("project", args.project))) if planning else ""
     )
     (output_dir / "高优先级需求review清单.md").write_text(
-        _render_priority_review(requirements, planning, pending_pointer, docs_input_empty), encoding="utf-8"
+        ("# OPC 基线评审\n\n需求优先级待 OPC 裁定。能力证据见 [待确认项](../review/pending-items.md)。\n"
+         if args.project == "lnkmember" else _render_priority_review(requirements, planning, pending_pointer, docs_input_empty)),
+        encoding="utf-8",
     )
     _write_handoff_outputs(inputs, output_dir, code_root=args.code_root)
 

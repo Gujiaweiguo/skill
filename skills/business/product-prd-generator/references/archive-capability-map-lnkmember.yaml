@@ -1,0 +1,196 @@
+# lnkmember 归档证据驱动能力映射（2026-12-09 建立，来源＝docs 仓产品 INDEX
+# /opt/code/docs/.slim/worktrees/lnkmember-targeted-batch-writeback/lanlnk/30-products/lnkmember/INDEX.md
+# 与已回执对账记录；工程基座与基础设施变更不映射业务能力）。
+#
+# 消费方：product-prd-generator 的 archive_status 模块。仅当 skill 侧
+# references/code-map-rules-lnkmember.yaml 的 archive_evidence_driven.enabled 为 true 时读取；
+# capability_map 取相对 skill references 目录的文件名（本文件）。
+#
+# 条目生效条件（任一不满足即不晋升，生成日志给出原因，fail closed）：
+#   - archive_dir 存在，含 proposal.md、tasks.md、verification-report.md，目录名为 <日期>-<change_id>
+#   - tasks.md 全部勾选
+#   - gate_evidence.verification_sha（40 位）是代码仓 HEAD 的祖先或 HEAD 本身，且该归档的
+#     verification-report.md 引用了它全文或不短于 7 位的缩写
+#
+# coverage 口径：能力的全部本体场景都有归档规格对应记 full；只覆盖一部分记 partial，scope 写明
+# 已覆盖什么、还剩什么。同一能力被多个 change 覆盖时分别列出，生成时合并证据。
+#
+# 维护规则：新增或修改条目前须有 Owner 的回写裁定（对账记录签核），核验记录写进 verified_by。
+# 全部条目已于 2026-12-09 用 archive_status.evaluate_gate 对 /opt/code/lnkmember 实测通过。
+product_id: lnkmember
+authority: "lanlnk/30-products/lnkmember/INDEX.md（代码层交付台账）＋ reconciliation/owner-decisions-20261122.md（MD-001～MD-023、MD-038）"
+changes:
+  - change_id: list-member-profile-summaries
+    archive_dir: openspec/changes/archive/2026-11-28-list-member-profile-summaries
+    gate_evidence:
+      verification_sha: 851180d928d7358a24b1368fb2fbd0be779e1ddd
+      verified_by: "reconciliation/implementation-return-w-m1-member-profile-list-20261128.json；INDEX 代码层（实施 851180d、复验 2237917、归档 20b12845）"
+    capabilities:
+      - id: member-profile-and-data
+        coverage: partial
+        scope: "已覆盖按显式授权组织分页查看会员档案列表（列表仅展示会员编号与档案状态）；单档摘要、资料维护、敏感资料变更核身与档案导入导出未覆盖"
+  - change_id: query-member-profile-summary
+    archive_dir: openspec/changes/archive/2026-11-28-query-member-profile-summary
+    gate_evidence:
+      verification_sha: b7f8ab4373904a167323ac02cf1550c27b32d5cc
+      verified_by: "reconciliation/implementation-return-w-m1-member-profile-summary-20261128.json；INDEX 代码层（b7f8ab4 → c145807）"
+    capabilities:
+      - id: member-profile-and-data
+        coverage: partial
+        scope: "已覆盖后台单档查看会员档案摘要；资料维护、敏感资料变更核身与档案导入导出未覆盖"
+  - change_id: connect-admin-local-login
+    archive_dir: openspec/changes/archive/2026-11-28-connect-admin-local-login
+    gate_evidence:
+      verification_sha: 6e31815755a414b4097d143ad95bad3788cd43ad
+      verified_by: "reconciliation/implementation-return-w-m1-admin-local-login-20261128.json；INDEX 代码层（6e31815 → 8af6ce6）"
+    capabilities:
+      - id: admin-authn-and-account
+        coverage: partial
+        scope: "已覆盖后台本地员工登录（最小会话建立）；子账号管理、凭据重置与调权等账号管理场景由后续切片覆盖"
+  - change_id: register-member-from-store-miniapp
+    archive_dir: openspec/changes/archive/2026-11-29-register-member-from-store-miniapp
+    gate_evidence:
+      verification_sha: 5fa3dd36b2ca55fb787f72be7bf5b501b839b449
+      verified_by: "reconciliation/implementation-return-w-m1-store-miniapp-registration-20261128.json；INDEX 代码层（实施 5fa3dd3、复验 78bcea2、归档 0129664）"
+    capabilities:
+      - id: member-registration-and-identity
+        coverage: partial
+        scope: "已覆盖门店入口小程序自助注册（受控验收使用合成身份；正式服务缺少可信核验器时拒绝注册）；微信授权注册、游客浏览与六要素采集合规闸门未覆盖"
+  - change_id: manage-store-static-member-tags
+    archive_dir: openspec/changes/archive/2026-11-29-manage-store-static-member-tags
+    gate_evidence:
+      verification_sha: 487bf647e3b771cc038383a4f5ec426641474134
+      verified_by: "reconciliation/implementation-return-w-m1-store-static-tags-20261129.json；INDEX 代码层（实施 487bf64、复验 16c6482、归档 f5cb66a）"
+    capabilities:
+      - id: member-tags
+        coverage: partial
+        scope: "已覆盖后台静态会员标签管理；动态标签配置与自动打标未覆盖"
+  - change_id: manage-member-level-dictionary
+    archive_dir: openspec/changes/archive/2026-11-29-manage-member-level-dictionary
+    gate_evidence:
+      verification_sha: 7f5ece79a4ce7407e3899ab7c77d3bf2202c483b
+      verified_by: "reconciliation/implementation-return-w-m1-member-level-dictionary-20261129.json；INDEX 代码层（实施 7f5ece7、复验 c4ebc13、归档 e29e265）"
+    capabilities:
+      - id: member-level-and-benefits
+        coverage: partial
+        scope: "已覆盖企业统一会员等级字典；升降规则、保级窗口与降级时点、权益配置与等级判定未覆盖"
+  - change_id: assign-default-member-level-on-registration
+    archive_dir: openspec/changes/archive/2026-11-29-assign-default-member-level-on-registration
+    gate_evidence:
+      verification_sha: e62ee197b3219ad8aaa4c08589bedfaf64f91748
+      verified_by: "reconciliation/implementation-return-w-m1-default-member-level-20261129.json；INDEX 代码层（实施 e62ee19、复验 16da430、归档 f242516）"
+    capabilities:
+      - id: member-level-and-benefits
+        coverage: partial
+        scope: "已覆盖企业默认等级与新会员初始赋级；等级字典与等级判定其余场景由同能力其他条目覆盖"
+  - change_id: query-member-current-level
+    archive_dir: openspec/changes/archive/2026-11-30-query-member-current-level
+    gate_evidence:
+      verification_sha: b3011fed7ba264071b90972d70bd56aba5a37286
+      verified_by: "reconciliation/implementation-return-w-m1-member-current-level-20261130.json；INDEX 代码层（实施 b3011fe、复验 5d0e9b7、归档 1206585）"
+    capabilities:
+      - id: member-level-and-benefits
+        coverage: partial
+        scope: "已覆盖后台单档查看会员当前等级"
+  - change_id: adjust-member-level-with-workflow
+    archive_dir: openspec/changes/archive/2026-11-30-adjust-member-level-with-workflow
+    gate_evidence:
+      verification_sha: e841fe063ea006bdc03cd48267070157f32722dd
+      verified_by: "reconciliation/implementation-return-w-m1-member-level-adjustment-20261130.json；INDEX 代码层（实施 97a7d4c、补测及验证基线 e841fe0、最终证据 33ed2c5、归档 bc3ce73）"
+    capabilities:
+      - id: member-level-and-benefits
+        coverage: partial
+        scope: "已覆盖会员等级手工调整与单级审批工作流；升降规则自动化与保级降级未覆盖"
+  - change_id: add-member-points-ledger-and-query
+    archive_dir: openspec/changes/archive/2026-12-01-add-member-points-ledger-and-query
+    gate_evidence:
+      verification_sha: ba5627edd209d0e8ed4299344637475953f913c9
+      verified_by: "reconciliation/implementation-return-w-m1-points-ledger-read-20261201.json；INDEX 代码层（实施 ba5627e、复验 be15f1e、归档 28ecdf7）"
+    capabilities:
+      - id: points-ledger
+        coverage: partial
+        scope: "已覆盖仅追加积分账本与后台单会员余额及分页流水查询（受控验收以合成流水验收，无真实业务入账入口）；来源枚举重定义、调整幂等与审计场景未覆盖"
+  - change_id: add-member-positive-points-supplement
+    archive_dir: openspec/changes/archive/2026-12-02-add-member-positive-points-supplement
+    gate_evidence:
+      verification_sha: c52b2c90470c419f9c123c7f737fd680433fb2bd
+      verified_by: "reconciliation/implementation-return-w-m1-positive-points-supplement-20261201.json；INDEX 代码层（MD-037：实施 c52b2c9、验证 d9f74a0、归档 f87919b0）"
+    capabilities:
+      - id: points-earning-channels
+        coverage: partial
+        scope: "已覆盖后台正向积分补录（企业单笔上限、单档发起、单级审批与批准入账）；POS 交易事实自动积分与负向调整未覆盖"
+  - change_id: manage-admin-staff-accounts
+    archive_dir: openspec/changes/archive/2026-12-02-manage-admin-staff-accounts
+    gate_evidence:
+      verification_sha: 85021ca25a7e68ddbfd32918ab2090088f8b81a6
+      verified_by: "reconciliation/implementation-return-w-m1-staff-account-management-20261202.json；INDEX 代码层（MD-027：实施 85021ca、验证 f6337bf、归档 033bd21）"
+    capabilities:
+      - id: admin-authn-and-account
+        coverage: partial
+        scope: "已覆盖普通员工开通、调权、门店授权增删、离职停用、凭据重置及首个管理员受控初始化（生产初始化待办）；权限模型与菜单体系由其他能力承载"
+  - change_id: publish-member-threshold-coupon-templates
+    archive_dir: openspec/changes/archive/2026-12-04-publish-member-threshold-coupon-templates
+    gate_evidence:
+      verification_sha: d2725b8649bf2f58b87039f6488afb047cc510ee
+      verified_by: "reconciliation/implementation-return-w-m1-discount-coupon-template-20261203.json；INDEX 代码层（实施 d2725b8、验证 37be040、归档 3699241）"
+    capabilities:
+      - id: coupon-template
+        coverage: partial
+        scope: "已覆盖满减券模板创建与审批发布（四类券中仅满减券；创建后不可改与生命周期其余环节、库存状态由后续切片覆盖）"
+  - change_id: issue-threshold-coupon-to-member
+    archive_dir: openspec/changes/archive/2026-12-04-issue-threshold-coupon-to-member
+    gate_evidence:
+      verification_sha: 39d4c08e5920b2e9dd77ded231774981fd9bfb8a
+      verified_by: "reconciliation/implementation-return-w-m1-single-member-coupon-issuance-20261204.json；INDEX 代码层（实施 39d4c08、验证 b0f2aed、归档 43901b4）"
+    capabilities:
+      - id: targeted-coupon-push
+        coverage: partial
+        scope: "已覆盖后台单会员满减券定向发放（申请提交、制审分离与单级审批、每会员每模板至多一张防重）；对象快照、部分成功与受众隔离（两端）语义由后续批次切片扩展"
+  - change_id: void-issued-member-coupon
+    archive_dir: openspec/changes/archive/2026-12-05-void-issued-member-coupon
+    gate_evidence:
+      verification_sha: edb4bf0a3cadcc375746427c7a9bfed946468b6a
+      verified_by: "reconciliation/implementation-return-w-m1-single-member-coupon-void-20261204.json；INDEX 代码层（实施 edb4bf0a、验证 9aba288e、归档 a4b13358）"
+    capabilities:
+      - id: targeted-coupon-push
+        coverage: partial
+        scope: "已覆盖单张已定向发放会员满减券的审批作废（单张作废不返还库存）；券包发放与作废级联未覆盖"
+  - change_id: establish-member-identity-session
+    archive_dir: openspec/changes/archive/2026-12-06-establish-member-identity-session
+    gate_evidence:
+      verification_sha: 4937f1e6eec840cf7a8adf8832ece2d4cef8bf69
+      verified_by: "reconciliation/implementation-return-w-m1-member-identity-session-20261205.json；INDEX 代码层（实施 4937f1e6、验证 129ea83b、主规格同步 57395d5a、归档 425d32f9）"
+    capabilities:
+      - id: member-registration-and-identity
+        coverage: partial
+        scope: "已覆盖会员身份会话（登录建立会话、当前身份摘要、退出与会话失效，与员工会话独立、默认拒绝）；注册主链路场景由同能力其他条目覆盖"
+  - change_id: show-member-coupons
+    archive_dir: openspec/changes/archive/2026-12-07-show-member-coupons
+    gate_evidence:
+      verification_sha: 843781535946cc9e79e84f81a1777c7bf3f0a56f
+      verified_by: "reconciliation/implementation-return-w-m1-my-coupons-20261206.json；reconciliation/reconciliation-ontology-code-member-coupon-query-20261208.json；MD-038（Owner 台账）；PRD-member-coupon-query-增量-v1.0"
+    capabilities:
+      - id: member-coupon-query
+        coverage: full
+        scope: "MD-038 定义该能力本体范围＝会员按本人会话查询实际获发的满减券（有效期内、已过期、已作废，北京时间自然日、作废优先），本切片与 ontology v1.2 能力一一对应；自助领券、核销与用券操作不在该能力范围内"
+  - change_id: manage-member-coupon-stock
+    archive_dir: openspec/changes/archive/2026-12-08-manage-member-coupon-stock
+    gate_evidence:
+      verification_sha: eecc4fee39b80576679900a96179ae817a9dbff2
+      verified_by: "reconciliation/implementation-return-w-m1-coupon-stock-20261207.json；INDEX 代码层（实施 eecc4fee、验证 b498f62f、主规格同步 537f80c2、归档 1479f8ef）"
+    capabilities:
+      - id: coupon-template
+        coverage: partial
+        scope: "已覆盖模板库存状态与存储（存量回填规则、加库存申请与留痕、制审分离单级审批加库存、后台库存呈现与加库存入口）；按门店分库存、库存预警与扣减申请未覆盖"
+      - id: targeted-coupon-push
+        coverage: partial
+        scope: "已覆盖批准发券在同一事务内重验并扣减模板库存（不足 409 整体回滚；作废不返还库存）；发券提交不按库存过滤"
+  - change_id: issue-targeted-coupons-in-batches
+    archive_dir: openspec/changes/archive/2026-12-08-issue-targeted-coupons-in-batches
+    gate_evidence:
+      verification_sha: d24462e7f4b0e1432e9d8492da2ffcc119abcd1d
+      verified_by: "reconciliation/implementation-return-w-m1-targeted-coupon-batch-20261208.json；reconciliation/reconciliation-ontology-code-targeted-coupon-batch-20261209.json；Owner 台账 §65"
+    capabilities:
+      - id: targeted-coupon-push
+        coverage: partial
+        scope: "已覆盖后台小批量手工选人定向发放满减券（批次头与成员行对象/结果固化、批准事务原子发券扣库、逐人业务失败可跳过、后台批次按权限可查）；真实微信与生产发布后置，受众隔离（两端）完整语义未验证"

@@ -172,13 +172,14 @@ def main() -> int:
     ) != 0:
         return 1
 
-    content_package_path = build_content_package(reconcile_path, doc_map_path, args.output_dir, args.docs_root)
     try:
         import json
         reconcile_data = json.loads(reconcile_path.read_text(encoding="utf-8"))
         capabilities = reconcile_data.get("capabilities", [])
         code_map_data = json.loads(code_map_path.read_text(encoding="utf-8"))
-        specs_scan = code_map_data.get("scan_coverage", {}).get("scanners", {}).get("specs", {})
+        scan_coverage = code_map_data.get("scan_coverage", {})
+        scanners = scan_coverage.get("scanners", {})
+        specs_scan = scanners.get("specs", {})
         baseline_unavailable = (
             isinstance(specs_scan, dict)
             and int(specs_scan.get("artifact_count", 0) or 0) == 0
@@ -198,11 +199,23 @@ def main() -> int:
             "- source_policy: historical/reference inputs are not authorized product requirements unless explicitly classified as customer-requirements or owner-decisions",
             "",
         ]
+        if args.project == "lnkmember":
+            manifest_lines[-1:] = [
+                "- candidate_status: `pending-opc-review`",
+                "- capability_evidence_policy: `archive-evidence-driven`",
+                f"- code_revision: `{code_map_data.get('commit_sha')}`",
+                f"- scan_coverage: `{scan_coverage.get('status')}`",
+                *(f"- {name}: `{scanners.get(name, {}).get('status')}`"
+                  for name in ("specs", "matrix", "direct_code", "direct_tests")),
+                "",
+            ]
         (Path(args.output_dir) / "generation-manifest.md").write_text("\n".join(manifest_lines), encoding="utf-8")
     except (OSError, ValueError, TypeError):
         print("warning: could not write generation-manifest.md", file=sys.stderr)
-    if args.docx_output:
-        render_docx(content_package_path, args.docx_output, args.word_master_root)
+    if args.project != "lnkmember" or args.docx_output:
+        content_package_path = build_content_package(reconcile_path, doc_map_path, args.output_dir, args.docs_root)
+        if args.docx_output:
+            render_docx(content_package_path, args.docx_output, args.word_master_root)
 
     review_dir.mkdir(parents=True, exist_ok=True)
     return _run("product_prd_generator.review", ["--reconcile", str(reconcile_path), "--output-dir", str(review_dir)])

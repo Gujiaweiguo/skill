@@ -251,6 +251,8 @@ def test_capability_map_path_expands_company_base(monkeypatch: pytest.MonkeyPatc
     )
     assert archive_status.resolve_capability_map_path({"capability_map": "/abs/map.yaml"}) == Path("/abs/map.yaml")
     assert archive_status.resolve_capability_map_path({}) is None
+    expected = Path(archive_status.__file__).resolve().parents[1] / "references" / "archive-capability-map-lnkmember.yaml"
+    assert archive_status.resolve_capability_map_path({"capability_map": expected.name}) == expected
 
 
 def test_load_capability_map_fails_closed(tmp_path: Path) -> None:
