@@ -5,6 +5,8 @@ Run with `uv run pytest tests/test_archive_status.py -v`.
 """
 from __future__ import annotations
 
+import hashlib
+import json
 import subprocess
 from pathlib import Path
 
@@ -87,6 +89,218 @@ def _cap(cap_id: str, status: str = "existing") -> ReconciledCapability:
 
 def _cover(coverage: str = "full", scope: str = "", change_id: str = "s1-demo") -> archive_status.Cover:
     return archive_status.Cover(change_id, "2026-11-24", "a" * 40, coverage, scope)
+
+
+RECEIPT_REL = "reconciliation/s1-demo-receipt.json"
+
+
+def _receipt_payload(
+    head: str,
+    archive_commit: str,
+    *,
+    verification_sha: str | None = None,
+    archive_path: str = ARCHIVE_REL,
+    change_id: str = "s1-demo",
+) -> dict[str, object]:
+    return {
+        "schema_version": "1.0",
+        "return_id": "x",
+        "product_id": "lnkretail",
+        "package_consumed": True,
+        "changes": [{
+            "change_id": change_id,
+            "feature_commits": [head],
+            "verification_sha": verification_sha if verification_sha is not None else head,
+            "archive_commit": archive_commit,
+            "archive_path": archive_path,
+        }],
+    }
+
+
+def _eq_repo(
+    tmp_path: Path,
+    *,
+    tasks: str = "- [x] 1.1 done\n",
+    commit_receipt: bool = True,
+    receipt: dict[str, object] | None = None,
+    receipt_factory: object = None,
+) -> tuple[Path, str, str, str]:
+    """A repo whose archive lacks verification-report.md; the receipt JSON is the evidence.
+
+    Returns (root, head, archive_commit, receipt_sha256). The sha256 is computed from the
+    exact receipt bytes (identical to the committed blob that `git show HEAD:<path>` returns).
+    """
+    root = tmp_path / "code"
+    root.mkdir(parents=True)
+    _git(root, "init", "-q")
+    (root / "README.md").write_text("demo\n")
+    _git(root, "add", "README.md")
+    _git(root, "commit", "-q", "-m", "init")
+    head = _git(root, "rev-parse", "HEAD")
+    archive = root / ARCHIVE_REL
+    archive.mkdir(parents=True)
+    (archive / "proposal.md").write_text("# demo\n", encoding="utf-8")
+    (archive / "tasks.md").write_text(tasks, encoding="utf-8")
+    _git(root, "add", "-A")
+    _git(root, "commit", "-q", "-m", "archive")
+    archive_commit = _git(root, "rev-parse", "HEAD")
+    if receipt is not None:
+        payload = receipt
+    elif callable(receipt_factory):
+        payload = receipt_factory(head, archive_commit)
+    else:
+        payload = _receipt_payload(head, archive_commit)
+    receipt_path = root / RECEIPT_REL
+    receipt_path.parent.mkdir(parents=True, exist_ok=True)
+    receipt_path.write_text(json.dumps(payload, ensure_ascii=False) + "\n", encoding="utf-8")
+    if commit_receipt:
+        _git(root, "add", RECEIPT_REL)
+        _git(root, "commit", "-q", "-m", "receipt")
+    return root, head, archive_commit, hashlib.sha256(receipt_path.read_bytes()).hexdigest()
+
+
+def _eq_entry(
+    sha: str,
+    digest: str,
+    *,
+    path: str = RECEIPT_REL,
+    **equivalent: object,
+) -> dict[str, object]:
+    eq: dict[str, object] = {"path": path, "sha256": digest}
+    eq.update(equivalent)
+    return _entry(sha, gate_evidence={"verification_sha": sha, "equivalent_report": eq})
+
+
+# --- equivalent report gate -------------------------------------------------
+
+
+def test_gate_passes_with_pinned_committed_equivalent_report(tmp_path: Path) -> None:
+    root, head, _, digest = _eq_repo(tmp_path)
+    result = archive_status.evaluate_gate(_eq_entry(head, digest), root)
+    assert result.ok, result.reason
+    assert result.evidence == "equivalent-report"
+    assert (result.archive_date, result.verification_sha) == ("2026-11-24", head)
+
+
+def test_gate_without_equivalent_report_keeps_original_reason(tmp_path: Path) -> None:
+    root, head, _, _digest = _eq_repo(tmp_path)
+    result = archive_status.evaluate_gate(_entry(head), root)
+    assert not result.ok
+    assert result.reason == "归档目录缺 verification-report.md"
+
+
+def test_gate_rejects_equivalent_report_sha256_mismatch(tmp_path: Path) -> None:
+    root, head, _, _digest = _eq_repo(tmp_path)
+    result = archive_status.evaluate_gate(_eq_entry(head, "b" * 64), root)
+    assert not result.ok
+    assert result.reason == f"等价证据 sha256 与代码仓 HEAD 的文件不符：{RECEIPT_REL}"
+
+
+def test_gate_rejects_receipt_only_in_working_tree(tmp_path: Path) -> None:
+    root, head, _, digest = _eq_repo(tmp_path / "uncommitted", commit_receipt=False)
+    result = archive_status.evaluate_gate(_eq_entry(head, digest), root)
+    assert not result.ok
+    assert result.reason == f"等价证据不是代码仓 HEAD 已提交的文件：{RECEIPT_REL}"
+
+
+def test_gate_rejects_receipt_not_referencing_verification_sha(tmp_path: Path) -> None:
+    root, head, _, digest = _eq_repo(
+        tmp_path, receipt_factory=lambda h, ac: _receipt_payload("0" * 40, ac, verification_sha="2" * 40)
+    )
+    result = archive_status.evaluate_gate(_eq_entry(head, digest), root)
+    assert not result.ok
+    assert result.reason == f"等价证据未引用 verification_sha：{RECEIPT_REL}"
+
+
+def test_gate_rejects_inconsistent_archive_path(tmp_path: Path) -> None:
+    root, head, _, digest = _eq_repo(
+        tmp_path, receipt_factory=lambda h, ac: _receipt_payload(h, ac, archive_path="openspec/changes/archive/2026-11-24-other")
+    )
+    result = archive_status.evaluate_gate(_eq_entry(head, digest), root)
+    assert not result.ok
+    assert result.reason == "等价证据的 archive_path 与 archive_dir 不一致：openspec/changes/archive/2026-11-24-other"
+
+
+def test_gate_rejects_parent_traversal_path(tmp_path: Path) -> None:
+    root, head, _, digest = _eq_repo(tmp_path)
+    result = archive_status.evaluate_gate(_eq_entry(head, digest, path=f"../{RECEIPT_REL}"), root)
+    assert not result.ok
+    assert result.reason == f"equivalent_report.path 须为代码仓内的相对路径：../{RECEIPT_REL}"
+
+
+def test_gate_rejects_absolute_path(tmp_path: Path) -> None:
+    root, head, _, digest = _eq_repo(tmp_path)
+    result = archive_status.evaluate_gate(_eq_entry(head, digest, path="/etc/passwd"), root)
+    assert not result.ok
+    assert result.reason == "equivalent_report.path 须为代码仓内的相对路径：/etc/passwd"
+
+
+def test_gate_rejects_non_hex64_sha256(tmp_path: Path) -> None:
+    root, head, _, _digest = _eq_repo(tmp_path)
+    result = archive_status.evaluate_gate(_eq_entry(head, "zz" * 32), root)
+    assert not result.ok
+    assert result.reason == "equivalent_report.sha256 须为 64 位十六进制"
+
+
+def test_gate_rejects_missing_change_record(tmp_path: Path) -> None:
+    root, head, _, digest = _eq_repo(
+        tmp_path, receipt_factory=lambda h, ac: _receipt_payload(h, ac, change_id="other-change")
+    )
+    result = archive_status.evaluate_gate(_eq_entry(head, digest), root)
+    assert not result.ok
+    assert result.reason == "等价证据中没有该 change 的记录：s1-demo"
+
+
+def test_gate_rejects_non_ancestor_archive_commit(tmp_path: Path) -> None:
+    root, head, _, digest = _eq_repo(
+        tmp_path, receipt_factory=lambda h, ac: _receipt_payload(h, "e" * 40)
+    )
+    result = archive_status.evaluate_gate(_eq_entry(head, digest), root)
+    assert not result.ok
+    assert result.reason == "等价证据的 archive_commit 不是代码仓 HEAD 的祖先"
+
+
+def test_gate_rejects_non_mapping_equivalent_report(tmp_path: Path) -> None:
+    root, head, _, _digest = _eq_repo(tmp_path)
+    result = archive_status.evaluate_gate(
+        _entry(head, gate_evidence={"verification_sha": head, "equivalent_report": ["nope"]}), root
+    )
+    assert not result.ok
+    assert result.reason == "gate_evidence.equivalent_report 须为映射（path / sha256）"
+
+
+def test_equivalent_evidence_does_not_relax_tasks(tmp_path: Path) -> None:
+    root, head, _, digest = _eq_repo(tmp_path / "unchecked", tasks="- [x] 1.1\n- [ ] 1.2\n")
+    result = archive_status.evaluate_gate(_eq_entry(head, digest), root)
+    assert not result.ok
+    assert "tasks" in result.reason
+
+
+def test_verification_report_path_unchanged_and_note_kept(tmp_path: Path) -> None:
+    root, head = _repo(tmp_path)
+    result = archive_status.evaluate_gate(_entry(head), root)
+    assert result.ok, result.reason
+    assert result.evidence == "verification-report"
+    promotions, notes = archive_status.evaluate_promotions(
+        {"changes": [_entry(head)]}, root, {"cap-a"}
+    )
+    assert notes == []
+    built = archive_status.build_inventory({}, (("cap-a", "A"),), promotions, "ontology:o.yaml")
+    note = built["cap-a"].evidence[1].note
+    assert note == f"archive-verified; gate sha {head[:12]}; coverage=full"
+    assert "evidence=" not in note
+
+
+def test_equivalent_report_evidence_note_is_marked(tmp_path: Path) -> None:
+    root, head, _, digest = _eq_repo(tmp_path)
+    promotions, notes = archive_status.evaluate_promotions(
+        {"changes": [_eq_entry(head, digest)]}, root, {"cap-a"}
+    )
+    assert notes == []
+    built = archive_status.build_inventory({}, (("cap-a", "A"),), promotions, "ontology:o.yaml")
+    note = built["cap-a"].evidence[1].note
+    assert "evidence=equivalent-report" in note
+    assert promotions["cap-a"].covers[0].evidence == "equivalent-report"
 
 
 # --- gate verification -----------------------------------------------------

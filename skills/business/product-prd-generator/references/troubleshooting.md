@@ -760,6 +760,8 @@ print('ontology OK')
 
 **验证**：`uv run --extra dev pytest tests/test_archive_status.py -v`；隔离重跑启用产品，确认本体能力数、scope ID 条目为 0。
 
+**等价证据路径（Owner 2026-12-12）**：lnkretail POS 现金首片三个归档 change 缺归档内 `verification-report.md`，但项目仓已提交并推送了与验证 SHA 绑定的回执 JSON，Docs 侧门禁因此把已交付能力挡在 present-unconfirmed；Owner 裁定接受等价证据、不回补归档目录。规则：仅当归档目录确实缺 `verification-report.md` 且映射条目在 `gate_evidence.equivalent_report` 显式声明（`path` + `sha256`）时才走该路径；回执须是代码仓 HEAD 已提交（`git show HEAD:<path>`）的字节、sha256 钉死一致、内容为 JSON 对象、其 `changes` 里该 change 记录引用了 `verification_sha` 且 `archive_path` / `archive_commit` 与映射一致——任一不成立即 fail closed 并打印精确原因。其余条件（tasks 全勾、40 位 SHA 是 HEAD 祖先）不放宽；归档内已有 `verification-report.md` 时仍走原路径并忽略该声明，两者不并用；晋升证据 note 带 `evidence=equivalent-report` 以示来源。
+
 **注意**：写入映射时 `verification_sha` 必须填 40 位全值，且是归档 verification-report 实际引用的提交（报告可以只写缩写；lnkretail Wave 2、3 的报告写的是缩写，Wave 2 引用的也不是它的 feature 提交）。渲染文案“present-unconfirmed（目标能力，代码基线未建立）”是共用字符串，未改；`review.py` / `review_format.py` 中按“lnkretail 全部 present-unconfirmed”触发的分支在有晋升后不再触发，首次回写晋升时需一并处理。
 
 ## 基线：技术骨架仓的业务基线被当成“已有实现”，本体能力整体掉出对账矩阵

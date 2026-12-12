@@ -10,6 +10,10 @@ scope ID 会直接成为能力条目。启用本口径的产品，能力清单�
   逐个保留证据；
 - 门禁核验：归档目录齐全且 tasks 全部勾选；映射里的 40 位 ``verification_sha`` 是代码仓
   HEAD 的祖先，且归档的 verification-report 引用了它全文或不短于 7 位的缩写；
+- 等价证据路径（Owner 2026-12-12）：归档目录缺 verification-report.md 时，若条目在
+  ``gate_evidence.equivalent_report`` 里钉一份代码仓 HEAD 已提交、sha256 绑定的回执 JSON
+  （回执须引用 verification_sha，且 archive_path / archive_commit 与映射一致），可作为
+  等价证据放行；归档内已有 verification-report.md 时仍走原路径并忽略该声明；
 - 其余本体能力仍为 ``present-unconfirmed``（目标能力，业务实现未扫描）；
 - scope ID（技术或业务）不直接进入能力清单；
 - 不启用任何代码扫描。
@@ -27,6 +31,8 @@ scope ID 会直接成为能力条目。启用本口径的产品，能力清单�
 
 from __future__ import annotations
 
+import hashlib
+import json
 import os
 import re
 import subprocess
@@ -47,7 +53,7 @@ _COVERAGES = ("full", "partial")
 _SHA40 = re.compile(r"[0-9a-f]{40}")
 _HEX_TOKEN = re.compile(r"(?<![0-9a-f])([0-9a-f]{7,40})(?![0-9a-f])")
 _ARCHIVE_DIR = re.compile(r"(?P<date>\d{4}-\d{2}-\d{2})-(?P<change_id>[A-Za-z0-9][A-Za-z0-9-]*)")
-_REQUIRED_FILES = ("proposal.md", "tasks.md", "verification-report.md")
+_REQUIRED_FILES = ("proposal.md", "tasks.md")
 _BASE_TOKENS = ("${COMPANY_BASE}", "$COMPANY_BASE", "${LANLNK_BASE}", "$LANLNK_BASE")
 
 _NOT_ARCHIVED_GAP = (
@@ -63,6 +69,7 @@ class GateResult:
     reason: str
     archive_date: str = ""
     verification_sha: str = ""
+    evidence: str = "verification-report"
 
 
 @dataclass(frozen=True, slots=True)
@@ -72,6 +79,7 @@ class Cover:
     verification_sha: str
     coverage: str
     scope: str
+    evidence: str = "verification-report"
 
 
 @dataclass(frozen=True, slots=True)
@@ -145,6 +153,85 @@ def _is_ancestor(sha: str, code_root: Path) -> bool:
     return completed.returncode == 0
 
 
+_EQUIV_SHA_KEYS = ("verification_sha", "verification", "feature_commit", "feature_commits", "supporting_commits")
+_EQUIV_ID_KEYS = ("change_id", "change", "id")
+
+
+def _equivalent_report_problem(
+    eq: object,
+    change_id: str,
+    archive_rel: str,
+    sha: str,
+    code_root: Path,
+) -> str | None:
+    """Fail-closed checks for a pinned committed equivalent report; None means acceptable."""
+    if not isinstance(eq, Mapping):
+        return "gate_evidence.equivalent_report 须为映射（path / sha256）"
+    path = str(eq.get("path") or "").strip()
+    if not path or path.startswith("/") or "\\" in path or ".." in Path(path).parts:
+        return f"equivalent_report.path 须为代码仓内的相对路径：{path}"
+    declared = str(eq.get("sha256") or "").strip().lower()
+    if len(declared) != 64 or any(c not in "0123456789abcdef" for c in declared):
+        return "equivalent_report.sha256 须为 64 位十六进制"
+    try:
+        completed = subprocess.run(
+            ["git", "-C", str(code_root), "--literal-pathspecs", "show", f"HEAD:{path}"],
+            capture_output=True,
+            timeout=30,
+            check=False,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return f"等价证据不是代码仓 HEAD 已提交的文件：{path}"
+    if completed.returncode != 0:
+        return f"等价证据不是代码仓 HEAD 已提交的文件：{path}"
+    if hashlib.sha256(completed.stdout).hexdigest() != declared:
+        return f"等价证据 sha256 与代码仓 HEAD 的文件不符：{path}"
+    try:
+        receipt = json.loads(completed.stdout.decode("utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError):
+        return f"等价证据不是 JSON 对象：{path}"
+    if not isinstance(receipt, dict):
+        return f"等价证据不是 JSON 对象：{path}"
+    eq_change = eq.get("change_id")
+    target = change_id
+    if isinstance(eq_change, str) and eq_change.strip():
+        target = eq_change.strip()
+    record: Mapping[str, Any] | None = None
+    changes = receipt.get("changes")
+    if isinstance(changes, list):
+        for item in changes:
+            if not isinstance(item, Mapping):
+                continue
+            for key in _EQUIV_ID_KEYS:
+                value = item.get(key)
+                if isinstance(value, str) and value.strip():
+                    if value.strip() == target:
+                        record = item
+                    break
+            if record is not None:
+                break
+    if record is None:
+        return f"等价证据中没有该 change 的记录：{target}"
+    shas: set[str] = set()
+    for key in _EQUIV_SHA_KEYS:
+        value = record.get(key)
+        if isinstance(value, str):
+            shas.add(value)
+        elif isinstance(value, list):
+            shas.update(item for item in value if isinstance(item, str))
+    if sha not in shas:
+        return f"等价证据未引用 verification_sha：{path}"
+    archive_path = record.get("archive_path")
+    if isinstance(archive_path, str) and archive_path.strip():
+        if archive_path.rstrip("/") != archive_rel.rstrip("/"):
+            return f"等价证据的 archive_path 与 archive_dir 不一致：{archive_path}"
+    archive_commit = record.get("archive_commit")
+    if isinstance(archive_commit, str) and archive_commit.strip():
+        if not _is_ancestor(archive_commit.strip(), code_root):
+            return "等价证据的 archive_commit 不是代码仓 HEAD 的祖先"
+    return None
+
+
 def evaluate_gate(entry: Mapping[str, Any], code_root: Path) -> GateResult:
     """Verify one mapped archived change against its archive directory and gate evidence."""
     change_id = str(entry.get("change_id", "")).strip()
@@ -160,19 +247,35 @@ def evaluate_gate(entry: Mapping[str, Any], code_root: Path) -> GateResult:
     for file_name in _REQUIRED_FILES:
         if not (archive_dir / file_name).is_file():
             return GateResult(False, f"归档目录缺 {file_name}")
+    gate = entry.get("gate_evidence")
+    report_path = archive_dir / "verification-report.md"
+    if not report_path.is_file() and not (isinstance(gate, Mapping) and "equivalent_report" in gate):
+        return GateResult(False, "归档目录缺 verification-report.md")
     completed, total = _count_tasks(archive_dir / "tasks.md")
     if total == 0 or completed != total:
         return GateResult(False, f"tasks 未全部完成（{completed}/{total}）")
-    gate = entry.get("gate_evidence")
     sha = str(gate.get("verification_sha", "")).strip() if isinstance(gate, Mapping) else ""
     if not _SHA40.fullmatch(sha):
         return GateResult(False, "gate_evidence.verification_sha 须为 40 位提交 SHA")
-    report = (archive_dir / "verification-report.md").read_text(encoding="utf-8")
-    if not any(sha.startswith(token) for token in _HEX_TOKEN.findall(report)):
-        return GateResult(False, "verification_sha 未出现在归档的 verification-report.md（全文或不短于 7 位的缩写）")
+    evidence = "verification-report"
+    if report_path.is_file():
+        report = report_path.read_text(encoding="utf-8")
+        if not any(sha.startswith(token) for token in _HEX_TOKEN.findall(report)):
+            return GateResult(False, "verification_sha 未出现在归档的 verification-report.md（全文或不短于 7 位的缩写）")
+    else:
+        problem = _equivalent_report_problem(
+            gate.get("equivalent_report") if isinstance(gate, Mapping) else None,
+            change_id,
+            archive_rel,
+            sha,
+            code_root,
+        )
+        if problem is not None:
+            return GateResult(False, problem)
+        evidence = "equivalent-report"
     if not _is_ancestor(sha, code_root):
         return GateResult(False, "verification_sha 不是代码仓 HEAD 的祖先，或 git 不可用")
-    return GateResult(True, "ok", match.group("date"), sha)
+    return GateResult(True, "ok", match.group("date"), sha, evidence)
 
 
 def evaluate_promotions(
@@ -213,6 +316,7 @@ def evaluate_promotions(
                         verification_sha=gate.verification_sha,
                         coverage=coverage,
                         scope=str(item.get("scope", "")).strip(),
+                        evidence=gate.evidence,
                     )
                 )
     return {cap_id: Promotion(tuple(items)) for cap_id, items in covers.items()}, notes
@@ -264,7 +368,10 @@ def build_inventory(
                 EvidenceRef(
                     kind=EvidenceKind.OPENSPEC_ARCHIVE,
                     ref=f"{cover.change_id}@{cover.archive_date}",
-                    note=f"archive-verified; gate sha {cover.verification_sha[:12]}; coverage={cover.coverage}",
+                    note=(
+                        f"archive-verified; gate sha {cover.verification_sha[:12]}; coverage={cover.coverage}"
+                        + ("" if cover.evidence == "verification-report" else "; evidence=equivalent-report")
+                    ),
                 )
                 for cover in promotion.covers
             ),
