@@ -1,7 +1,7 @@
 # implementation-package-lifecycle Specification
 
 ## Purpose
-Defines the lifecycle contract for implementation packages across issuing and executing sides: the three execution modes with their change-policy combination matrix, per-mode permission sets including the zero-write read-only-verification branch, findings-type return shapes, the separation of issued / actually-consumed / current versions with the consumption guard and errata pattern, baseline-drift adjudication, and evidence-gated lifecycle advancement shared by package and return statuses.
+Defines the lifecycle contract for implementation packages across issuing and executing sides: the four execution modes with their change-policy combination matrix, per-mode permission sets including the zero-write read-only-verification branch and the bounded isolated-effects controlled-verification branch, findings-type return shapes, the separation of issued / actually-consumed / current versions with the consumption guard and errata pattern, baseline-drift adjudication, and evidence-gated lifecycle advancement shared by package and return statuses.
 
 ## Requirements
 
@@ -117,3 +117,67 @@ The executing side SHALL produce a complete return reporting execution facts wit
 #### Scenario: Executor reports completion without docs writes
 - **WHEN** target execution finishes and emits a complete return via an authorized channel
 - **THEN** the executor SHALL only report completion; docs SHALL verify the return before writing executed to its package, without inventing permission for the executor to edit that package
+
+### Requirement: Controlled verification SHALL be a distinct non-apply execution mode
+
+A controlled-verification package SHALL perform only its declared runtime verification and SHALL NOT create, modify, validate for application, or apply an OpenSpec change. It SHALL NOT modify product code or tests. Its mode and policy SHALL be explicit and SHALL NOT alter existing mode defaults.
+
+#### Scenario: Controlled package passes mode preflight
+- **WHEN** a released package declares `controlled-verification`, `change_policy: none`, and `allowed_change_ids: []`
+- **THEN** preflight SHALL select the controlled verification branch, skip all implementation/apply phases, and retain the existing autonomous-batch, plan-and-apply, and read-only-verification semantics
+
+#### Scenario: Controlled package has an invalid change policy
+- **WHEN** a controlled-verification package declares a non-none policy, a nonempty change ID set, or malformed/null mode fields
+- **THEN** preflight SHALL fail closed before any command with side effects runs
+
+#### Scenario: Existing mode behavior remains compatible
+- **WHEN** a legacy package omits its mode or declares any existing mode
+- **THEN** it SHALL be processed according to the existing mode matrix without inference of controlled-verification permissions
+
+### Requirement: Controlled verification SHALL require a closed isolated-effects manifest
+
+Before execution, the package SHALL identify disposable isolated resources, exact commands, permitted effects, quantitative limits, evidence observations, cleanup actions, and stop conditions. Every effect SHALL be attributable to a listed resource and identity. Missing, unbounded, unverifiable, or undeclared effects SHALL block execution; before/after evidence SHALL NOT itself grant permission.
+
+#### Scenario: Complete isolated manifest
+- **WHEN** a released controlled-verification package passes preflight
+- **THEN** its closed manifest SHALL bind resource identity and disposable status, commands and identities, permitted object/effect sets and limits, protected resources, before/after observations, cleanup/readback, and stop conditions to the package anchors
+
+#### Scenario: Business or shared protected resource is selected
+- **WHEN** a declared resource is a business database, an existing user/permission row set, an unisolated shared resource, or cannot be proven disposable and isolated
+- **THEN** preflight SHALL deny the resource and stop before connecting or mutating it
+
+#### Scenario: Runtime attempts an undeclared effect
+- **WHEN** an operation exceeds a declared resource, object, command, count, time, or process limit, or a new side effect is observed
+- **THEN** the executor SHALL stop the affected activity, preserve evidence, and report blocked/failed without silently broadening the manifest
+
+### Requirement: Controlled verification SHALL use least-privilege, independently declared write permissions
+
+The mode SHALL grant no general write permission. Each permitted effect on a named disposable resource SHALL be explicitly granted in the released package; omitted grants SHALL remain denied.
+
+#### Scenario: Explicit test-resource permission declaration
+- **WHEN** a released package explicitly grants selected setup, runtime, sampling, and cleanup operations for a named isolated resource
+- **THEN** the executor SHALL declare each granted and denied permission before the first side effect and restrict commands, identities, and effects to those grants
+
+#### Scenario: Permission is absent or too broad
+- **WHEN** a required permission is absent, uses a wildcard/unbounded target, or cannot be separated from a protected resource
+- **THEN** the executor SHALL deny the operation and stop before the side effect
+
+#### Scenario: Irreducible protected writes
+- **WHEN** a package attempts product code/test writes, OpenSpec writes, business database writes, existing user/permission row mutation, permission bypass, commit/archive/spec sync/push, or docs writes
+- **THEN** the executor SHALL reject the package or operation; these permissions SHALL NOT be grantable by this mode
+
+### Requirement: Controlled verification SHALL have a one-shot lifecycle and auditable return
+
+A controlled verification package SHALL consume its one-shot window at the first declared side effect or runtime start, whichever occurs first. Its return SHALL distinguish preflight-blocked/unconsumed from window-consumed outcomes and record actual resource identities, commands and exit codes, observed effects, protected-resource comparisons, cleanup/readback outcomes, findings, evidence hashes, and limits without claiming implementation or archive results.
+
+#### Scenario: Preflight blocks before consumption
+- **WHEN** preflight fails before any declared side effect or runtime start
+- **THEN** the return SHALL record the blocking stage, exit/result evidence, and `package_consumed: false`
+
+#### Scenario: Runtime begins and later fails
+- **WHEN** a declared side effect or runtime starts and the attempt later succeeds, fails, or is interrupted
+- **THEN** the package SHALL remain consumed, the return SHALL record partial effects and cleanup status, and the same package SHALL NOT be rerun
+
+#### Scenario: Verification completes without implementation
+- **WHEN** controlled verification finishes without creating or applying a change
+- **THEN** the return SHALL use a mode-specific verification result with no fabricated feature commit, archive, spec-sync, push, or implementation phase, and its findings SHALL grant no permission to later packages
