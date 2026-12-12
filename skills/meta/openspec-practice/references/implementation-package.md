@@ -96,7 +96,7 @@ fi
 uv run --no-sync scripts/check_release_anchors.py "${anchor_args[@]}"
 ```
 
-发现入口缺失、路径偏离、签发文件字节不同或输入锚点不匹配时，列出具体路径和失败原因，暂停交付及输出执行命令。发布和同步按 docs 仓既有授权办理。本检查适用于新交付和刷新，历史实际消费记录按下文勘误模式处理。
+发现入口缺失、路径偏离、签发文件字节不同或输入锚点不匹配时，列出具体路径和失败原因，暂停交付及输出执行命令。发布和同步按 docs 仓既有授权办理。本检查适用于新交付和刷新，历史实际消费记录按下文勘误模式处理。controlled-verification 包另有 executor 版本兼容的**签发与发布门禁**（见「受控核验包」小节第 5 条），仅对该包型适用。
 
 ### 默认交付物（released 时）
 
@@ -142,9 +142,10 @@ uv run --no-sync scripts/check_release_anchors.py "${anchor_args[@]}"
 | `execution_mode` | `autonomous-batch`（默认，兼容既有 apply-existing 单纯模式） | change 已在目标仓创建完毕，项目侧直接按波次 apply |
 | | `plan-and-apply` | 允许项目侧在**明确授权的 change ID 清单内**先创建/补齐 OpenSpec proposal/design/tasks/spec，strict validate 通过后再 apply |
 | | `read-only-verification` | 零写面核验授权：允许读取目标仓一切文件并输出核验结论（findings 回执），不创建/不修改任何 change 与代码。用于「docs 侧主张需代码级实证后再定实施」的前置波次（2026-11-01 lnkcre W1 首用：PRD impl_status 代码级核验 + 缺陷实锤 + 下一批切片清单产出） |
+| | `controlled-verification` | 受控核验授权：在**隔离、可弃置测试资源**上执行真实运行时验收（可含经显式授权的数据库写/迁移、临时导出产物），**不 apply 任何 change、不改产品代码与测试**。必须配 `change_policy: none` + `allowed_change_ids: []` + 显式 `executor_protocol_version`，并携带封闭的隔离效果清单（见「受控核验包」小节） |
 | `change_policy` | `consume-existing`（默认） | 只消费目标仓已存在的 change；发现缺失即回呼，不自行创建 |
 | | `create-or-consume` | 存在则消费、缺失则在授权清单内创建/补齐 |
-| | `none` | 不消费、不创建任何 change；仅对 `read-only-verification` 模式合法 |
+| | `none` | 不消费、不创建任何 change；仅对 `read-only-verification` 与 `controlled-verification` 模式合法 |
 
 约束：
 
@@ -161,6 +162,7 @@ uv run --no-sync scripts/check_release_anchors.py "${anchor_args[@]}"
    | `autonomous-batch` | 按 consume-existing 解释 | 正常 | 合法（需封闭 `allowed_change_ids`） | 拒绝（无执行对象） | 拒绝 |
    | `plan-and-apply` | 按 consume-existing 解释（封闭 `allowed_change_ids` 仍必须存在） | 正常（清单仍必须） | 合法（需封闭 `allowed_change_ids`） | 拒绝（无执行对象） | 拒绝 |
    | `read-only-verification` | 按 `none` + `[]` 解释，不授予任何写面 | 仅作**无写权限的旧别名**接受，不据此 apply | **拒绝**（无实现模式默认可覆盖） | 合法；须配 `allowed_change_ids: []`（封闭空集，字段存在不构成拒绝；非空集拒绝） | 拒绝 |
+   | `controlled-verification` | **拒绝**（模式必须显式声明，无缺省解释） | **拒绝** | **拒绝** | 合法；须配 `allowed_change_ids: []`（封闭空集；非空集拒绝）+ 显式 `executor_protocol_version` + 封闭隔离效果清单 | 拒绝 |
    | 未知/null/畸形 | 拒绝 | 拒绝 | 拒绝 | 拒绝 | 拒绝 |
 
    执行侧 preflight 判定步骤见 `implementation-package-execution/references/execution-protocol.md`（引用本矩阵，不复制）。
@@ -176,6 +178,54 @@ uv run --no-sync scripts/check_release_anchors.py "${anchor_args[@]}"
 4. **停止时也留证**：`blocked` 时除阶段、退出码和脱敏类别外，逐字记录已取得的白名单观测值。包内已列为白名单的身份字段可以记录，丢弃它会使下一次签发无从取锚。
 
 第 3、4 条对应的修订包已签发，截至 v2.2 尚待真实窗口实测；实测后在本节补证据。
+
+## 受控核验包（controlled-verification，v2.3）
+
+`controlled-verification` 是与实施模式、只读核验并列的**独立非 apply 执行模式**：真实端到端验收需要向隔离、可弃置的测试数据库与临时导出产物做受限写入，但仍要求零产品代码变更、零 OpenSpec apply。既不允许把 `read-only-verification` 重新解释成「可写」（违背其明确的 DB 写拒绝），也不允许用空 changes 的 `autonomous-batch` 顶替（属协议缺陷且进入 apply 生命周期）——需要真实运行时验收就显式用本模式，**fail closed，无宽容回退**。
+
+1. **模式判定先于一切副作用**：包必须显式写 `execution_mode: controlled-verification` + `change_policy: none` + `allowed_change_ids: []`（封闭空集）+ 显式 `executor_protocol_version`。policy 非 `none`、清单非空、mode 字段缺失/null/畸形，或执行器不支持/缺失声明的协议版本 → 一律在**任何带副作用的命令执行前**拒绝；旧执行器与旧契约不得把该值落回任何默认分支。本模式不进入任何实现/apply 生命周期，也不改变既有三模式及其缺省行为。
+2. **封闭隔离效果清单（isolated-effects manifest）**：执行前包必须把整个写面写成封闭、机器可查的清单，逐项绑定到包锚点——**资源**（精确标识 + 可弃置/隔离证明；业务库、既有用户/权限行集、未隔离共享资源、无法证明可弃置的资源一律拒绝，连接前即停）、**命令与身份**（精确命令形态与执行身份，禁通配符/无界目标）、**许可效果集**（对象/操作/数量/时间/进程等定量上限，每个效果可归因到清单内资源与身份）、**保护资源**（显式排除面）、**前后观测**（before/after 取证计划，只记录效果、绝不事后追认授权）、**清理与回读**（按资源排序的清理动作 + 独立清理后回读验证，清理不得抹除证据、不得触碰包外资源）、**停止条件**。缺项、无界、不可核验或运行中出现未申报效果 → 停止受影响活动、保全证据、如实报 blocked/failed，不得静默扩清单。
+3. **最小权限逐项独立授予**：本模式不授予任何一般写权限。每类操作（资源准备/迁移/身份与数据设置/运行时写入/只读采样/清理/进程启停）**缺省即拒绝**，须在 released 包中逐项显式授予；权限缺位、目标通配、或无法与保护资源分离 → 在副作用前拒绝。**不可化约的保护项永远拒绝，不可被本模式授予**：产品代码与测试写入、OpenSpec 创建/修改/apply、业务库写入、既有用户/权限行变更、提权绕过、commit/archive/spec sync/push、docs 写入。授权的专用测试资源不构成对全局角色、类生产共享态或清单外设置的授权。既有产品的操作清单不得作为全局权限模板复用。
+4. **一次性消费窗口与核验回执**：消费时点 = **首个已申报副作用或运行时启动，孰先**；仅 preflight 阶段被阻断的包 `package_consumed=false`（未消费），此后可修正重签。窗口已开后无论成败或中断，包保持 consumed、不得重跑，回执如实记录部分效果与清理状态。回执使用模式专属的核验形态（与共享回执校验对齐）：`changes=[]`；台账必填 = `result`（`blocked` / `passed` / `failed` / `partial`，与共享 schema 词表逐字一致）、`consumption_point`（`preflight-blocked` / `first-side-effect` / `runtime-start`；preflight-blocked 时 `package_consumed=false` 且 `effects` 为空，另必填 `blocking_stage` 标注阻断阶段与退出/结果证据）、`resources`（每条以 `resource_id` 记录，含 isolated 与 disposable 判定）、`commands`（实际命令与退出码）、`effects`（逐条记 `resource_id` / `operation` / `target`）、`observations`（前后观测）、`cleanup`（清理/回读结果）、`findings`、`evidence_hashes`、`limits`、`protected_surfaces`（保护资源前后对照）；`deviations` 可选——**不得声称** `phase_record`、feature commit、archive、spec sync、push 或实施完成；findings 不向后续包授予任何权限（沿用约束 5：链式前后包授权边界独立）。
+5. **签发与发布门禁（executor 版本兼容）**：签发 controlled-verification 包前，出包会话必须**只读核对**目标仓实际使用的执行器已声明支持包内 `executor_protocol_version` 及受控核验分支——读取目标仓接入的 `implementation-package-execution/references/execution-protocol.md` / `SKILL.md` 所载支持集合，并把**证据路径 + 哈希**记入包内输入锚定；无法确认或确认不支持 → **不得 release（保持 draft）**，不得以「执行时会拒绝」代替签发前核对；released 包做 preflight 可变事实刷新时，`executor_protocol_version` **不得静默变更**（变更须重新走发布门禁核对）。该包型在新执行器版本部署并核验前不签发（迁移计划要求）。
+
+### 受控核验包示例
+
+正向清单骨架（占位风格，通用骨架；**不得**把任何具体产品的真实库名、角色名、端口或操作清单填进共享示例——既有产品操作清单不得作为全局权限模板）：
+
+```yaml
+isolated_effects:
+  resources:
+    - resource_id: <disposable-test-db>
+      identity: <精确实例/库名标识>
+      disposable_proof: <可弃置证明方式：专用测试库/模板克隆，非业务、非共享受保护数据>
+      isolation_proof: <隔离证明方式：仅本包可达，无他会话/业务流量>
+  identities:
+    - principal: <batch-role>          # 专用测试身份，非既有用户/权限行
+      command_scope: <精确命令形态与参数前缀，禁通配>
+  effects:
+    - resource_id: <disposable-test-db>
+      operation: <显式枚举的操作>
+      target: <精确对象，禁通配/无界目标>
+      limits: {rows: <n>, duration: <t>, processes: <n>}   # 定量上限
+  protected_surfaces: [<显式排除面：产品代码/测试、OpenSpec、业务库、docs、commit/archive/push>]
+  observations:
+    before: [<执行前取证计划>]
+    after: [<执行后取证计划>]        # 只记录效果，不追认授权
+  cleanup:
+    - resource_id: <disposable-test-db>
+      action: <清理动作>
+      readback: <独立清理后回读验证>
+  stop_conditions: [<未申报效果/超限/越身份即停并保全证据>]
+executor_protocol_version: "<显式版本>"
+```
+
+fail-closed 反例（四类，均阻断在副作用前）：
+
+1. target 为通配/无界目标（如 `*.example.com`、`所有表`、无 rows/duration 上限）→ **在任何带副作用的命令执行前拒绝**；
+2. 资源是业务库、既有用户/权限行集或无法证明可弃置/隔离的共享资源 → **连接前即停**；
+3. 所需操作未在清单显式授予（权限缺位即拒绝，不因「验证需要」推断扩权）→ **在任何带副作用的命令执行前拒绝**；
+4. `executor_protocol_version` 缺失，或执行器不支持该版本 → **在任何带副作用的命令执行前拒绝**（含签发侧门禁未过即不 release）。
 
 ## 权限优先级与项目侧执行入口（v1.4）
 
@@ -212,6 +262,7 @@ uv run --no-sync scripts/check_release_anchors.py "${anchor_args[@]}"
 | 执行区间 | <origin 指针> → <本地 HEAD>；push 状态与授权按回执和权限表填写 |
 | execution_mode / execution_owner | autonomous-batch（默认）或 plan-and-apply / target-repository |
 | change_policy / allowed_change_ids | consume-existing（默认）或 create-or-consume + 封闭 change ID 清单（plan-and-apply/create-or-consume 必填）|
+| controlled-verification 专用行（该模式必填） | change_policy: none + allowed_change_ids: []（封闭空集）+ executor_protocol_version: <执行器支持的显式协议版本> + 隔离效果清单（见「受控核验包」小节，含资源/命令/身份/效果/上限/保护面/前后观测/清理/停止条件）|
 | commit_policy / archive_policy | autonomous（包授权范围内）/ autonomous（过门禁后，若权限表授予）|
 | push_policy | explicit（默认不授予）|
 | checkpoint_policy | track-close-or-N-s6-rows / per-batch（回执频率）|
@@ -336,3 +387,4 @@ uv run --no-sync scripts/check_release_anchors.py "${anchor_args[@]}"
 | v2.0.4 | 2026-11-06 | lnkreport 编辑器属性对齐弧线复盘两补（复利工程 user-approved）：①形状红线补第三例族（schema_version "1.1"×2 + phase_record 纯字符串×1，均自称自检 OK）+ 新增「docs 吸收侧前置复跑」吸收 SOP 步骤——三例全由吸收侧复跑抓出；②硬规则 4 补「包体 version 递增 = §2 全锚点重算」（INC-residual-01 第三例：v0.3 触碰被锚输入沿用旧哈希被 preflight 抓出） |
 | v2.1 | 2026-11-13 | align-governance-handoff-contracts 落地（OQ-2 裁决口径：只读模式有副作用命令默认拒绝，仅包内显式列举且事前明确授权时在批准边界内可执行；DB 写入/迁移永远 denied；DB 只读查询须范围 + 连接授权，与 DB 写入分属不同权限面；前后状态核对只是证据，不替代授权）：①执行侧 read-only-verification 分支闭合——mode × policy 语义矩阵收为契约唯一权威（含 `none` 枚举、只读缺省 none/[] 解释与分支短路、未知/null/畸形 mode·policy 拒绝，无创建模式通用条件先于只读分支评估）、findings 型回执最小显式字段与 changes=[] 的协议条件/schema 形状校验分离（无协议解析器，不宣称机械拒绝）、约束 5 补「核验回执不得借发射获得 docs 写面授权」；②新增「版本三分与勘误模式」小节（签发/实际消费/当前版本三分、未消费 refresh 记版本切换与适用条件、已消费勘误保留消费锚点、时间戳只证明自身事件、字节匹配≠当前适用、不自动追认偏差）；③消费守卫补「空桩 ≠ 未实施证明」，执行前按目标侧证据渠道（既有回执/active changes/feature commits）交叉核对；④规则 9 补生命周期推进责任（执行侧只产完整回执不改 docs 包体，docs 核验后 executed，逐项处置后 absorbed/reconciled，不因停驻天数自动吸收）。执行侧细则展开见 implementation-package-execution/references/execution-protocol.md |
 | v2.2 | 2026-12-03 | 一次性真实窗口核验包（lnkreport 共享 PostgreSQL 取证弧线复盘，复利工程 user-approved）：新增同名小节四条（离线先行、可离线事实写进合同、锚点按易变性分类、停止时留证）；硬规则 4 补输入锚表绝对路径与签发后读者视角复核；版本三分补第 7 条（裁定行版本号与刷新补记） |
+| v2.3 | 2026-12-12 | add-controlled-isolated-verification-mode 落地：①执行模式表新增 `controlled-verification`（独立非 apply 受控核验模式，须 `change_policy: none` + `allowed_change_ids: []` + 显式 `executor_protocol_version`）；②mode × policy 矩阵增补该行（除 `none` 列合法外全部拒绝，无缺省解释，未知组合照旧 fail closed），`change_policy: none` 合法模式扩为 read-only-verification 与 controlled-verification，既有三模式及缺省行为零改动；③新增「受控核验包」小节四条：封闭隔离效果清单（精确资源/命令/身份/效果集/定量上限/保护资源/前后观测/清理回读/停止条件，业务库与共享资源连接前即拒、未申报效果停手保全证据）、最小权限逐项独立授予（保护项永拒不可授予：代码/测试、OpenSpec、业务库、既有权限行、提权、commit/archive/sync/push、docs 写入）、一次性消费窗口（首个已申报副作用或运行时启动孰先；仅 preflight 阻断保持未消费）、模式专属核验回执（findings + 效果台账，不得声称实施/归档/推送）；④包体骨架补 controlled-verification 专用行；⑤新增「受控核验包示例」小节（正向占位骨架 + 四类 fail-closed 反例）与第 5 条「签发与发布门禁」（executor 版本兼容只读核对、不过门禁不 release、刷新不得静默变更协议版本），签发路径检查末尾加指向句；执行侧细则见 implementation-package-execution/references/execution-protocol.md（引用本矩阵，不复制） |

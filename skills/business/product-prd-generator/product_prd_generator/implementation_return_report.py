@@ -13,13 +13,23 @@
 - 三段各自独立：source 与 normalized 都允许失败，报告全部剩余错误；规范化
   不补造 review_owner / verification_refs / change 标识等任何事实。
 
-CLI（退出码语义：source 是唯一裁决输入）::
+第四段 ``controlled_verification``（change add-controlled-isolated-verification-mode）：
+回执触发 controlled-verification 分支时，协议级跨字段条件（分支触发后台账不可
+省略、必填字段集、资源可弃置且隔离、消费点一致性、禁止实施/归档/推送声明）由
+``implementation_return_compat.controlled_verification_return_violations`` 承担，
+与 JSON schema 校验明确分离——schema 只验形态，不伪称做了 conditional enforcement。
+
+CLI（退出码语义：source 是裁决输入；受控核验协议级违约同样计入失败）::
 
     uv run python -m product_prd_generator.implementation_return_report <return.json>
 
-    0 = source 严格校验通过（即使 normalized 另有结果）
-    1 = source 严格校验失败（即使 normalized 通过，也不冒称源件通过）
+    0 = source 严格校验通过（即使 normalized 另有结果），且无受控核验协议级违约
+    1 = source 严格校验失败（即使 normalized 通过，也不冒称源件通过）；或回执触发
+        controlled-verification 分支且存在协议级违约（见 strict_validation_report）
     2 = 依赖缺失 / 输入文件不可读或非 object 等操作性错误
+
+legacy 回执（不带 ``controlled_verification`` / ``executor_protocol_version``，且
+``execution_mode`` 不是 ``controlled-verification``）不触发受控分支，退出码行为不变。
 """
 
 from __future__ import annotations
@@ -31,6 +41,8 @@ from pathlib import Path
 from typing import Any
 
 from product_prd_generator.implementation_return_compat import (
+    controlled_verification_branch_engaged,
+    controlled_verification_return_violations,
     normalize_implementation_return,
 )
 
@@ -160,8 +172,13 @@ def strict_validation_report(raw: dict[str, Any]) -> dict[str, Any]:
           "source":  {"ok", "error_count", "errors": [{"path", "message"}, …]},
           "normalization": {"warnings": […], "actions": [{"field", "action",
                                                           "source_value", "view_value"}, …]},
-          "normalized": {"ok", "error_count", "errors": […]}
+          "normalized": {"ok", "error_count", "errors": […]},
+          "controlled_verification": {"present", "violations": […]}  # 受控分支协议级跨字段条件，与 schema 分离
         }
+
+    ``controlled_verification.present`` 表示回执触发了 controlled-verification
+    分支（按 ``controlled_verification_branch_engaged`` 的触发条件判定，而非只看
+    台账键是否存在）；触发后省略台账同样计入 ``violations``。
 
     source 校验独立的深拷贝原件；normalized 校验 compat helper 的归一化视图，
     允许仍失败（剩余错误如实列出）。warnings/actions 保留原始值，不猜测映射、
@@ -181,6 +198,17 @@ def strict_validation_report(raw: dict[str, Any]) -> dict[str, Any]:
             "actions": _summarize_actions(source_value, view),
         },
         "normalized": _validate_section(validator, view),
+        # controlled-verification 分支（change add-controlled-isolated-verification-mode，
+        # task 3.2）：协议级跨字段条件单独成段，与 JSON schema 校验明确分离——
+        # schema 只验形态（字段全 optional），本段不伪称 schema 做了 conditional
+        # enforcement。以 source（原始回执）为裁决输入；legacy 回执 present=False、
+        # violations 恒空，报告语义不变。present 按分支触发条件判定（台账键、
+        # execution_mode 声明或 executor_protocol_version 任一存在）——声明了受控
+        # 核验却省略台账的回执 present=True 且 violations 非空，不得降级为 legacy。
+        "controlled_verification": {
+            "present": controlled_verification_branch_engaged(raw),
+            "violations": controlled_verification_return_violations(raw),
+        },
     }
 
 
@@ -217,8 +245,15 @@ def main(argv: list[str] | None = None) -> int:
         return 2
 
     print(json.dumps(report, ensure_ascii=False, indent=2, default=str))
-    # 退出码只看 source：normalized 通过不能追溯为源件通过（A4 红线）。
-    return 0 if report["source"]["ok"] else 1
+    # 退出码看 source 与受控核验协议级违约：normalized 通过不能追溯为源件通过
+    # （A4 红线）；受控分支由回执自身的新键触发，legacy 回执 violations 恒空，
+    # 退出码行为不变。协议违约时 schema 形态可能仍然通过——此时同样返回 1，
+    # 否则「发射前以退出码为准」的守卫会放行违约回执。
+    controlled = report["controlled_verification"]
+    failed = not report["source"]["ok"] or (
+        controlled["present"] and bool(controlled["violations"])
+    )
+    return 1 if failed else 0
 
 
 if __name__ == "__main__":

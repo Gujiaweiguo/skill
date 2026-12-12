@@ -1,6 +1,6 @@
 ---
 name: implementation-package-execution
-description: 一次性实施交接包（implementation-package）的项目仓侧标准执行入口 Skill。用于目标项目仓会话收到 docs 侧 released 实施包后，一行触发全流程执行：四要素校验（package_status=released、目标仓匹配、公司/产品上下文、消费状态判定）、执行模式/change 策略解析（autonomous-batch/plan-and-apply/read-only-verification、consume-existing/create-or-consume + allowed_change_ids fail closed）、preflight 门禁自读、权限宣告、按波次自主实施（plan-and-apply 下先创建/补齐 OpenSpec 工件并 strict validate 再 apply）、发射 implementation-return 回执（含逐 change phase_record）。预创建的 pending 空桩仅作 reservation，不阻断首次执行；已消费回执拒绝重跑。commit/archive/push 独立权限位，永不从 released/autonomous 推断。适用全部公司（lanlnk / lianyou，经 resolver 解析）全部产品；产品差异只出现在包体配置，不出现在协议结构。触发场景：“执行实施包 <绝对路径>”、“检查本产品 released 未消费实施包”、“实施包 preflight”、“输出实施包回执”。
+description: 一次性实施交接包（implementation-package）的项目仓侧标准执行入口 Skill。用于目标项目仓会话收到 docs 侧 released 实施包后，一行触发全流程执行：四要素校验（package_status=released、目标仓匹配、公司/产品上下文、消费状态判定）、执行模式/change 策略解析（autonomous-batch/plan-and-apply/read-only-verification/controlled-verification、consume-existing/create-or-consume + allowed_change_ids fail closed、受控核验须 policy none + 封闭空集 + executor_protocol_version 校验）、preflight 门禁自读、权限宣告、按波次自主实施（plan-and-apply 下先创建/补齐 OpenSpec 工件并 strict validate 再 apply）、发射 implementation-return 回执（含逐 change phase_record；controlled-verification 包改用模式专属核验回执：findings + 效果台账，无 phase_record）。预创建的 pending 空桩仅作 reservation，不阻断首次执行；已消费回执拒绝重跑。commit/archive/push 独立权限位，永不从 released/autonomous 推断。适用全部公司（lanlnk / lianyou，经 resolver 解析）全部产品；产品差异只出现在包体配置，不出现在协议结构。触发场景：“执行实施包 <绝对路径>”、“检查本产品 released 未消费实施包”、“实施包 preflight”、“输出实施包回执”。
 compatibility: Pure prompt skill，无运行时脚本依赖。在目标项目仓会话内触发；协议唯一权威见本 skill references/execution-protocol.md 与 openspec-practice/references/implementation-package.md（本 skill 不复制契约正文）。
 ---
 
@@ -26,12 +26,13 @@ docs → 项目仓 released implementation-package 的**项目仓侧标准执行
 4. **解析执行模式/change 策略**（缺字段按兼容默认 `autonomous-batch` + `consume-existing`，与 v1.x apply-existing 行为一致）：
    - `execution_mode: plan-and-apply` 和/或 `change_policy: create-or-consume` 时，包体**必须**附带封闭 `allowed_change_ids` 清单——缺失即拒绝执行并回呼（fail closed）；清单内 change 可在包内波次 scope 集合内创建/补齐 OpenSpec proposal/design/tasks/spec；
    - `consume-existing`（默认）下发现波次声明的 change 不存在 → 回呼，不自行创建；
-   - `execution_mode: read-only-verification` → 进入**只读核验分支**（全写面 denied）：mode×policy 组合按契约 v2.1「mode × policy 语义矩阵」（唯一权威）判定，权限宣告变体与 findings 回执形态按 `references/execution-protocol.md` §1 第 9 项 / §2 只读变体 / §5 只读分支执行——本 skill 不复制矩阵与枚举。
-5. **宣告权限**：按包权限表逐项列 granted / denied（至少覆盖 OpenSpec change 创建/补齐、commit / archive / push / docs 写入），权限优先级按契约（released 包授权 > 仓默认规则；commit/archive/push 各自独立判定，push 与 commit 均不得由 released/autonomous/plan-and-apply 推断；docs 写入永不获得）。`read-only-verification` 包改用协议 §2 只读变体模板整体替换（denied 边界与 DB 读写区分细则见协议，本 skill 不复制）。
-6. **执行**：按包内依赖波次与授权推进，**一次一个 apply**，尊重仓内 OpenSpec 纪律（`openspec-*` skills / `opsx apply` 短语或既有工作流）。plan-and-apply 下每个 change 按「创建/补齐工件 → strict validate → apply」三段推进：validate 不过不得 apply；逐 change 记录 `phase_record`（created / planned / validated / implemented，未发生阶段如实标 skipped+原因）。`read-only-verification` 包不 apply、不创建 change，按协议只读分支输出核验结论与 findings 证据锚点。
+   - `execution_mode: read-only-verification` → 进入**只读核验分支**（全写面 denied）：mode×policy 组合按契约 v2.1/v2.3「mode × policy 语义矩阵」（唯一权威）判定，权限宣告变体与 findings 回执形态按 `references/execution-protocol.md` §1 第 9 项 / §2 只读变体 / §5 只读分支执行——本 skill 不复制矩阵与枚举。
+   - `execution_mode: controlled-verification` → 进入**受控核验分支**（独立非 apply 模式）：必须显式声明 `change_policy: none` + `allowed_change_ids: []`（封闭空集）+ 显式 `executor_protocol_version` 且在本执行器支持集内，任一缺失/null/畸形或版本不支持 → 在任何带副作用命令前 fail closed，不落回任何默认分支；隔离效果清单（manifest）预检、权限宣告变体、执行纪律与模式专属回执按 `references/execution-protocol.md` §1 第 12 项 / §2 受控核验变体 / §3 受控核验执行纪律 / §5 受控核验回执分支执行——本 skill 不复制矩阵、清单与字段枚举。
+5. **宣告权限**：按包权限表逐项列 granted / denied（至少覆盖 OpenSpec change 创建/补齐、commit / archive / push / docs 写入），权限优先级按契约（released 包授权 > 仓默认规则；commit/archive/push 各自独立判定，push 与 commit 均不得由 released/autonomous/plan-and-apply 推断；docs 写入永不获得）。`read-only-verification` 包改用协议 §2 只读变体模板整体替换（denied 边界与 DB 读写区分细则见协议，本 skill 不复制）。`controlled-verification` 包改用协议 §2 受控核验变体模板整体替换（逐清单项 granted/denied、保护项永拒；本模式跳过实现循环，不 apply、不记 phase_record）。
+6. **执行**：按包内依赖波次与授权推进，**一次一个 apply**，尊重仓内 OpenSpec 纪律（`openspec-*` skills / `opsx apply` 短语或既有工作流）。plan-and-apply 下每个 change 按「创建/补齐工件 → strict validate → apply」三段推进：validate 不过不得 apply；逐 change 记录 `phase_record`（created / planned / validated / implemented，未发生阶段如实标 skipped+原因）。`read-only-verification` 包不 apply、不创建 change，按协议只读分支输出核验结论与 findings 证据锚点。`controlled-verification` 包不 apply、不创建 change、不记 phase_record，仅按封闭隔离效果清单执行申报命令；一次性消费点 = 首个已申报副作用或运行时启动孰先（preflight 阻断保持未消费，窗口开后不得重跑）；出现未申报效果或超限 → 停止受影响活动、保全证据，按协议处理。
 7. **fail closed**：越权（change ID / scope 超出 allowed_change_ids 或波次）、语义待决（包内 Owner 决策不足以裁决当前切片产品语义）、环境边界问题（依赖/权限/共享环境无法隔离）→ 停对应 change 并按异常回呼格式上报，不静默变通。
 8. **自主推进**：仅在包内异常回呼条件或上一条 fail closed 命中时暂停对应行并回呼 docs（格式见协议），其余自主推进，**不向 docs 请求步骤级提示**。
-9. **回执**：按包内 `checkpoint_policy` 发射 `implementation-return` JSON 并自校验字段（schema 自检清单见协议；plan-and-apply/create-or-consume 包必须含逐 change `phase_record`）。
+9. **回执**：按包内 `checkpoint_policy` 发射 `implementation-return` JSON 并自校验字段（schema 自检清单见协议；plan-and-apply/create-or-consume 包必须含逐 change `phase_record`；read-only 包用 findings 分支；controlled-verification 包用协议 §5 受控核验回执分支——模式专属核验形态，无 phase_record/实施声明）。
 
 ## 硬门禁
 
@@ -43,8 +44,9 @@ docs → 项目仓 released implementation-package 的**项目仓侧标准执行
 - 不写 docs 仓；不改产品语义 / S6 判据 / Owner 决策。
 - 消费守卫：同 `package_id` 的 return 只有在已消费、已进入终态或含执行完成证据时才拒绝重跑；pending 且 `package_consumed=false` 的合法空桩 reservation 不阻断首次执行（空桩 ≠ 目标未实施证明，按契约 v2.1 核对目标侧证据渠道）。
 - `read-only-verification`：全写面 denied；mode×policy 非法组合按契约 v2.1 语义矩阵在 preflight 拒绝；findings 回执 `changes=[]` 须附模式与原因，发射前必须实际运行严格校验——细则见 `references/execution-protocol.md`。
+- `controlled-verification`：mode/policy/封闭空集/`executor_protocol_version` 任一不满足 → 在任何带副作用命令前拒绝（无缺省解释、无宽容回退，不落回默认分支）；隔离效果清单预检不过或资源不可证明可弃置/隔离（业务库、既有权限行、未隔离共享资源）→ 连接前即拒（拒绝即零连接、零写入，回执台账须如实记录 isolated/disposable 判定）；产品代码/测试、OpenSpec 创建/修改/apply、业务库、既有用户/权限行、提权绕过、commit/archive/spec sync/push、docs 写入永不可授予；一次性消费点 = 首个已申报副作用或运行时启动孰先，窗口开后无论成败/中断均不得重跑；未申报效果或超限 → 停止受影响活动、保全证据——细则见 `references/execution-protocol.md`。
 
 ## 维护
 
-- 协议唯一权威 = 本 skill `references/execution-protocol.md` + 契约 `skills/meta/openspec-practice/references/implementation-package.md`（v1.4+；执行模式/change 策略见契约 v2.0「执行模式与 change 策略」，read-only 分支/组合矩阵/版本三分见 v2.1）。
-- 本 skill 不复制契约正文与协议矩阵；契约升级时只核对协议文件与新版契约不矛盾。
+- 协议唯一权威 = 本 skill `references/execution-protocol.md` + 契约 `skills/meta/openspec-practice/references/implementation-package.md`（v1.4+；执行模式/change 策略见契约 v2.0「执行模式与 change 策略」，read-only 分支/组合矩阵/版本三分见 v2.1，controlled-verification 受控核验分支/隔离效果清单/一次性消费窗口见 v2.3）。
+- 本 skill 不复制契约正文与协议矩阵，也不复制受控核验清单与回执字段枚举（以共享 schema 与 compat 校验为准）；契约升级时只核对协议文件与新版契约不矛盾。

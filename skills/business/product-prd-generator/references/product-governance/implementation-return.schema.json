@@ -114,6 +114,114 @@
       "type": "string"
     },
     "package_consumed": {"type": "boolean"},
+    "executor_protocol_version": {
+      "$comment": "controlled-verification 分支专用（change add-controlled-isolated-verification-mode，task 3.1）：executor 在首个副作用前校验自身支持的协议版本，缺失/不支持必须 fail-closed。schema 层仅声明形态为 optional top-level 字段——「controlled_verification 存在时必填」「支持版本集」等跨字段条件不在 JSON schema 中实施（不伪称 conditional enforcement），由 implementation_return_compat.controlled_verification_return_violations 协议校验与 protocol tests 承担。legacy 回执不带本字段，行为不变。",
+      "type": "string",
+      "minLength": 1
+    },
+    "controlled_verification": {
+      "$comment": "controlled-verification 回执扩展（change add-controlled-isolated-verification-mode，task 3.1）：仅当回执来自 controlled verification 执行分支时携带——资源/命令/效果/观察/cleanup/consumption point/limits/findings/evidence hashes 的封闭台账。schema 层全字段 optional：新模式必填字段集、consumption_point 与 package_consumed 一致性、wildcard/protected surface 拒绝、禁止伪造 implementation/archive/push 声明等跨字段规则由 compat 协议校验与 protocol tests 实施，权限语义不在 schema 散复制。legacy 模式（autonomous-batch / plan-and-apply / read-only-verification）不带本字段，不受影响。",
+      "type": "object",
+      "properties": {
+        "result": {"enum": ["blocked", "passed", "failed", "partial"]},
+        "consumption_point": {"enum": ["preflight-blocked", "first-side-effect", "runtime-start"]},
+        "blocking_stage": {"type": "string", "minLength": 1},
+        "resources": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "resource_id": {"type": "string", "minLength": 1},
+              "kind": {"type": "string"},
+              "identity": {"type": "string"},
+              "isolated": {"type": "boolean"},
+              "disposable": {"type": "boolean"}
+            },
+            "additionalProperties": true
+          }
+        },
+        "commands": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "command": {"type": "string"},
+              "exit_code": {"type": ["integer", "null"]},
+              "resource_id": {"type": "string"},
+              "identity": {"type": "string"}
+            },
+            "additionalProperties": true
+          }
+        },
+        "effects": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "resource_id": {"type": "string"},
+              "identity": {"type": "string"},
+              "operation": {"type": "string"},
+              "target": {"type": "string"}
+            },
+            "additionalProperties": true
+          }
+        },
+        "observations": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "resource_id": {"type": "string"},
+              "phase": {"enum": ["before", "after"]},
+              "evidence_hash": {"type": "string"}
+            },
+            "additionalProperties": true
+          }
+        },
+        "cleanup": {
+          "type": "object",
+          "properties": {
+            "status": {"enum": ["not-required", "succeeded", "failed", "partial", "skipped"]},
+            "actions": {"type": "array", "items": {"type": "object", "additionalProperties": true}}
+          },
+          "additionalProperties": true
+        },
+        "limits": {"type": "object", "additionalProperties": true},
+        "findings": {
+          "type": "array",
+          "items": {
+            "anyOf": [
+              {"type": "string"},
+              {"type": "object", "additionalProperties": true}
+            ]
+          }
+        },
+        "evidence_hashes": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "algorithm": {"enum": ["sha256", "sha512"]},
+              "value": {"type": "string", "minLength": 1}
+            },
+            "additionalProperties": true
+          }
+        },
+        "protected_surfaces": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "surface": {"type": "string", "minLength": 1},
+              "comparison": {"enum": ["untouched", "deviation"]}
+            },
+            "additionalProperties": true
+          }
+        },
+        "deviations": {"type": "array", "items": {"type": "object", "additionalProperties": true}}
+      },
+      "additionalProperties": true
+    },
     "head_revision": {"type": ["string", "null"]},
     "pushed": {"type": "boolean"},
     "commits_ahead_of_origin_main": {"type": ["integer", "null"]},
