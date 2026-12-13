@@ -284,7 +284,7 @@ def test_render_project_context_shows_present_unconfirmed() -> None:
     stats = Counter({"present-unconfirmed": 26})
     text = render._render_project_context("lnkcard", stats, "/opt/code/lnkcard", "", "")
     assert "present-unconfirmed 26" in text
-    assert "目标能力，代码基线未建立" in text
+    assert "present-unconfirmed（目标能力，实现证据待核实）" in text
 
 
 def test_baseline_notes_empty_skeleton_repo(monkeypatch, tmp_path) -> None:
