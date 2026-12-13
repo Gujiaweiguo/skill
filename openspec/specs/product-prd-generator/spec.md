@@ -361,3 +361,56 @@ The skill SHALL support first/full PRDs as versioned baselines and incremental P
 
 - **WHEN** 归档目录存在 `verification-report.md`
 - **THEN** 门禁 SHALL 走既有报告引用核验路径并忽略 `equivalent_report`，evidence 标记为 `verification-report`，未声明 equivalent_report 的既有条目失败原因保持 `归档目录缺 verification-report.md`
+
+### Requirement: Equivalent report SHALL accept a full-length SHA token inside reference fields
+
+等价回执记录的 SHA 引用核验 SHALL 在整串相等之外，接受映射的 `verification_sha` 作为独立的完整 40 位十六进制标记出现在记录任一 SHA 字符串值中；标记边界 SHALL 由 `(?<![0-9a-zA-Z])<sha>(?![0-9a-zA-Z])`（对 sha 做 `re.escape`）钉死。缩写（7～39 位）与夹在更长十六进制串里的片段 SHALL NOT 通过；失败原因字符串 SHALL 保持 `等价证据未引用 verification_sha：{path}`。
+
+#### Scenario: 说明文字里的完整 SHA 通过
+
+- **WHEN** 回执记录的 `verification_sha` 字段是夹着多个 SHA 的说明文字，其中含作为独立完整 40 位标记的映射 verification_sha
+- **THEN** 门禁 SHALL 通过该引用核验
+
+#### Scenario: 缩写不通过
+
+- **WHEN** 说明文字里只出现该 SHA 的 7 位缩写（无完整 40 位标记、也无整串相等）
+- **THEN** 引用核验 SHALL 失败，原因仍为 `等价证据未引用 verification_sha：{path}`
+
+#### Scenario: 夹在更长十六进制串里不通过
+
+- **WHEN** 该 40 位 SHA 作为某个 64 位十六进制摘要的子串出现（前后字符均为十六进制字符）
+- **THEN** 引用核验 SHALL 失败
+
+### Requirement: Archive gate SHALL waive declared post-archive bookkeeping tasks
+
+当归档目录 `tasks.md` 存在未勾选任务时，若条目在 `gate_evidence.unchecked_tasks_waiver` 显式声明豁免（映射且 `approved_by` 为非空字符串）、所有未勾选任务行去掉行首章节编号后以 `Push`（后跟词边界）、`Receipt commit`（中间可有空白）、`推送`、`回执提交` 之一开头（不区分大小写）、且加入 `tasks.md` 的归档提交是 `refs/remotes/origin/main` 的祖先，归档证据门禁 SHALL 视为 tasks 条件满足并记录豁免数量。任一条件不满足 SHALL fail closed 并给出精确原因；未声明豁免时失败原因 SHALL 保持原文 `tasks 未全部完成（{completed}/{total}）`；`total == 0` SHALL 仍直接失败；任务全部勾选时行为 SHALL 与未加该规则前完全一致。
+
+#### Scenario: 声明豁免且任务全为推送、回执类、归档提交在 origin/main 时通过
+
+- **WHEN** tasks.md 有未勾选的 `11.8 Push — awaits authorization.`，条目声明 `unchecked_tasks_waiver`（approved_by 非空），且归档提交已在 origin/main
+- **THEN** 门禁 SHALL 通过，`tasks_waived` 记为未勾选数；晋升备注含按声明豁免的说明且不阻止晋升；证据 note 追加 `; tasks-waived={n}`
+
+#### Scenario: 未声明时原因不变
+
+- **WHEN** tasks.md 有未勾选任务且条目未声明 `unchecked_tasks_waiver`
+- **THEN** 门禁 SHALL 失败，原因仍为 `tasks 未全部完成（{completed}/{total}）`
+
+#### Scenario: 非推送、回执类任务被拒
+
+- **WHEN** 未勾选任务为普通实现任务（如 `2.3 Implement retry`）
+- **THEN** 门禁 SHALL 失败，原因指出该任务不属于归档后的推送、回执类
+
+#### Scenario: approved_by 为空被拒
+
+- **WHEN** 声明了 `unchecked_tasks_waiver` 但 `approved_by` 缺失、为空或不是字符串
+- **THEN** 门禁 SHALL 失败，原因指出 `approved_by` 不能为空
+
+#### Scenario: 归档提交不在 origin/main 被拒
+
+- **WHEN** 仓库没有 `refs/remotes/origin/main`（或归档提交不是其祖先），或取不到归档提交
+- **THEN** 门禁 SHALL 失败，原因指出归档提交不在 origin/main 中或 git 不可用
+
+#### Scenario: 任务全部勾选时行为不变
+
+- **WHEN** tasks.md 全部勾选（无论是否声明豁免）
+- **THEN** 门禁行为与证据 note SHALL 与未加该规则前完全一致，note 不含 `tasks-waived`
