@@ -11,7 +11,9 @@
 > 项目级配置的权威路径变为 `$LANLNK_BASE/30-products/<canonical-dir>/ontology.yaml`。
 > 路径解析 helper 实现了三级 fallback（30-products → out/prd legacy → config 默认），
 > 本 spec 的 scenarios 反映当前权威路径。
+
 ## Requirements
+
 ### Requirement: Multi-project ontology loading
 
 The skill SHALL support loading product-specific ontology.yaml per `--project` argument, falling back to
@@ -326,3 +328,36 @@ The skill SHALL support first/full PRDs as versioned baselines and incremental P
 - **WHEN** one or more input classes are unavailable or the task does not require them
 - **THEN** the skill SHALL mark them unavailable, not scanned, or not applicable as appropriate and SHALL continue only within the declared scope without implying a complete three-layer reconciliation
 
+### Requirement: Archive gate SHALL accept a pinned committed equivalent report
+
+当归档目录缺 `verification-report.md` 且能力映射条目在 `gate_evidence.equivalent_report` 声明等价回执时，归档证据门禁 SHALL 接受该回执作为等价证据，条件全部满足才晋升：path 为代码仓内相对路径（无反斜杠、无 `..` 段）；sha256 为 64 位十六进制且与 `git show HEAD:<path>` 的字节一致；内容为 JSON 对象且其 `changes` 列表含该 change 的记录；记录引用的 SHA 集合包含映射的 `verification_sha`；记录的 `archive_path` 与 `archive_dir` 一致（若有）；记录的 `archive_commit` 是代码仓 HEAD 祖先（若有）。其余门禁条件 SHALL 保持不变，任一等价证据核验失败 SHALL fail closed 并给出精确原因。
+
+#### Scenario: 等价证据通过
+
+- **WHEN** 归档目录缺 `verification-report.md`，且 `gate_evidence.equivalent_report` 指向代码仓 HEAD 已提交、sha256 一致、引用 verification_sha 且 archive_path/archive_commit 一致的回执 JSON
+- **THEN** 门禁 SHALL 通过，成功结果的 evidence 标记为 `equivalent-report`
+
+#### Scenario: 钉住的 sha256 不符被拒
+
+- **WHEN** 声明的 `equivalent_report.sha256` 不是 64 位十六进制，或与代码仓 HEAD 该文件的字节 sha256 不一致
+- **THEN** 门禁 SHALL 失败并返回对应的 sha256 形状或内容不符原因
+
+#### Scenario: 未提交或仅工作区的证据被拒
+
+- **WHEN** `equivalent_report.path` 在代码仓 HEAD 上不存在（仅在未提交的工作区中，或 `git show` 失败）
+- **THEN** 门禁 SHALL 失败，原因指出该文件不是代码仓 HEAD 已提交的文件
+
+#### Scenario: 回执未引用验证 SHA 被拒
+
+- **WHEN** 回执中该 change 记录的 verification_sha / verification / feature_commit / feature_commits / supporting_commits 均不含映射的 `verification_sha`
+- **THEN** 门禁 SHALL 失败，原因指出等价证据未引用 verification_sha
+
+#### Scenario: tasks 未全部勾选仍被拒
+
+- **WHEN** 等价证据本身有效，但归档目录 tasks.md 存在未勾选项
+- **THEN** 门禁 SHALL 失败于 tasks 未全部完成，等价证据不放宽该条件
+
+#### Scenario: 归档内已有 verification-report.md 时行为不变
+
+- **WHEN** 归档目录存在 `verification-report.md`
+- **THEN** 门禁 SHALL 走既有报告引用核验路径并忽略 `equivalent_report`，evidence 标记为 `verification-report`，未声明 equivalent_report 的既有条目失败原因保持 `归档目录缺 verification-report.md`
