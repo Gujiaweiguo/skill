@@ -764,6 +764,8 @@ print('ontology OK')
 
 **注意**：写入映射时 `verification_sha` 必须填 40 位全值，且是归档 verification-report 实际引用的提交（报告可以只写缩写；lnkretail Wave 2、3 的报告写的是缩写，Wave 2 引用的也不是它的 feature 提交）。渲染文案“present-unconfirmed（目标能力，代码基线未建立）”是共用字符串，未改；`review.py` / `review_format.py` 中按“lnkretail 全部 present-unconfirmed”触发的分支在有晋升后不再触发，首次回写晋升时需一并处理。
 
+**SHA 标记匹配与归档后任务豁免（Owner 2026-12-13）**：W2 有 10 个已归档并推送的 change 登记不了能力映射，卡在两条。①两个回执的 `verification_sha` 字段是夹着多个 SHA 的说明文字，整串相等对不上——规则改为：除整串相等外，接受 40 位全值作为独立标记出现在回执 SHA 字段值中（边界 `(?<![0-9a-zA-Z])…(?![0-9a-zA-Z])`；缩写、夹在更长十六进制串里的不算）。②八个 tasks.md 留有归档后才能完成的 Push / Receipt commit 任务，在归档目录里永远无法勾选——条目可在 `gate_evidence.unchecked_tasks_waiver`（`approved_by` 非空）声明豁免：未勾选行去掉章节编号后须以 Push / Receipt commit / 推送 / 回执提交 开头，且 git 核验加入 tasks.md 的归档提交已是 `refs/remotes/origin/main` 祖先；三项全过才视为满足，note 追加 `tasks-waived={n}`。任一不成立即 fail closed；未声明豁免的条目行为不变。
+
 ## 基线：技术骨架仓的业务基线被当成“已有实现”，本体能力整体掉出对账矩阵
 
 **症状**（2026-11-23 lnkretail 实证）：产品代码仓只有技术骨架（有提交、有技术 OpenSpec scope），业务模块未实现。此时 specs 扫描的 `artifact_count` 不再是 0，空基线播种停摆，48 项本体目标能力整体掉出对账矩阵（播种开关打开的产品则被播种成 missing）。

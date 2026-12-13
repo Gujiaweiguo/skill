@@ -506,3 +506,158 @@ def test_apply_rebuilds_by_id_in_place(tmp_path: Path, monkeypatch: pytest.Monke
     assert list(by_id) == ["cap-a", "cap-b"]
     assert by_id["cap-a"].reconciled_status == "existing"
     assert by_id["cap-b"].reconciled_status == archive_status.SEED_STATUS
+
+
+# --- rule A: full-length SHA token inside reference fields ------------------
+
+
+def _text_receipt(head: str, archive_commit: str, text: str) -> dict[str, object]:
+    """A receipt whose only SHA-bearing field is verification_sha (as free text)."""
+    return {
+        "schema_version": "1.0",
+        "return_id": "x",
+        "product_id": "lnkretail",
+        "package_consumed": True,
+        "changes": [{
+            "change_id": "s1-demo",
+            "verification_sha": text,
+            "archive_commit": archive_commit,
+            "archive_path": ARCHIVE_REL,
+        }],
+    }
+
+
+def test_gate_accepts_full_sha_token_inside_reference_text(tmp_path: Path) -> None:
+    root, head, archive_commit, digest = _eq_repo(
+        tmp_path,
+        receipt_factory=lambda h, ac: _text_receipt(
+            h, ac, f"回执绑定验证提交 {h} 与归档提交 {ac}，均为全量 SHA"
+        ),
+    )
+    assert head != archive_commit
+    result = archive_status.evaluate_gate(_eq_entry(head, digest), root)
+    assert result.ok, result.reason
+    assert result.evidence == "equivalent-report"
+
+
+def test_gate_rejects_abbreviation_only_in_reference_text(tmp_path: Path) -> None:
+    root, head, _, digest = _eq_repo(
+        tmp_path,
+        receipt_factory=lambda h, ac: _text_receipt(h, ac, f"验证提交缩写 {h[:7]}，详见归档 {ac}"),
+    )
+    result = archive_status.evaluate_gate(_eq_entry(head, digest), root)
+    assert not result.ok
+    assert result.reason == f"等价证据未引用 verification_sha：{RECEIPT_REL}"
+
+
+def test_gate_rejects_sha_embedded_in_longer_hex_digest(tmp_path: Path) -> None:
+    root, head, _, digest = _eq_repo(
+        tmp_path,
+        receipt_factory=lambda h, ac: _text_receipt(h, ac, "a" * 12 + h + "b" * 12),
+    )
+    result = archive_status.evaluate_gate(_eq_entry(head, digest), root)
+    assert not result.ok
+    assert result.reason == f"等价证据未引用 verification_sha：{RECEIPT_REL}"
+
+
+# --- rule B: declared waiver for post-archive push/receipt tasks ------------
+
+
+def _origin_repo(tmp_path: Path, *, tasks: str) -> tuple[Path, str]:
+    root, head = _repo(tmp_path, tasks=tasks)
+    _git(root, "update-ref", "refs/remotes/origin/main", _git(root, "rev-parse", "HEAD"))
+    return root, head
+
+
+def _waiver_entry(sha: str, **waiver: object) -> dict[str, object]:
+    gate: dict[str, object] = {
+        "verification_sha": sha,
+        "unchecked_tasks_waiver": waiver or {"approved_by": "owner-2026-12-13"},
+    }
+    return _entry(sha, gate_evidence=gate)
+
+
+WAIVER_TASKS = "- [x] 1.1 done\n- [ ] 11.8 Push — awaits authorization.\n"
+
+
+def test_waiver_passes_for_push_task_with_origin_ref(tmp_path: Path) -> None:
+    root, head = _origin_repo(tmp_path, tasks=WAIVER_TASKS)
+    result = archive_status.evaluate_gate(_waiver_entry(head), root)
+    assert result.ok, result.reason
+    assert result.tasks_waived == 1
+    assert result.evidence == "verification-report"
+
+
+def test_waiver_passes_for_receipt_commit_and_push_and_chinese_markers(tmp_path: Path) -> None:
+    root, head = _origin_repo(
+        tmp_path, tasks="- [ ] Receipt commit.\n- [ ] Push.\n- [ ] 推送与回执提交。\n"
+    )
+    result = archive_status.evaluate_gate(_waiver_entry(head), root)
+    assert result.ok, result.reason
+    assert result.tasks_waived == 3
+
+
+def test_waiver_promotes_and_marks_tasks_waived(tmp_path: Path) -> None:
+    root, head = _origin_repo(tmp_path, tasks=WAIVER_TASKS)
+    promotions, notes = archive_status.evaluate_promotions(
+        {"changes": [_waiver_entry(head)]}, root, {"cap-a"}
+    )
+    assert "cap-a" in promotions
+    assert promotions["cap-a"].covers[0].tasks_waived == 1
+    assert any("按声明豁免" in note for note in notes)
+    assert not any("门禁核验未通过" in note for note in notes)
+    built = archive_status.build_inventory({}, (("cap-a", "A"),), promotions, "ontology:o.yaml")
+    note = built["cap-a"].evidence[1].note
+    assert "tasks-waived=1" in note
+    assert built["cap-a"].reconciled_status == "existing"
+
+
+def test_waiver_not_declared_keeps_original_reason(tmp_path: Path) -> None:
+    root, head = _origin_repo(tmp_path, tasks=WAIVER_TASKS)
+    result = archive_status.evaluate_gate(_entry(head), root)
+    assert not result.ok
+    assert result.reason == "tasks 未全部完成（1/2）"
+
+
+def test_waiver_rejects_non_push_task(tmp_path: Path) -> None:
+    root, head = _origin_repo(tmp_path, tasks="- [x] 1.1 done\n- [ ] 2.3 Implement retry\n")
+    result = archive_status.evaluate_gate(_waiver_entry(head), root)
+    assert not result.ok
+    assert result.reason == "未勾选的任务不属于归档后的推送、回执类：2.3 Implement retry"
+
+
+def test_waiver_rejects_empty_approved_by(tmp_path: Path) -> None:
+    root, head = _origin_repo(tmp_path, tasks=WAIVER_TASKS)
+    result = archive_status.evaluate_gate(_waiver_entry(head, approved_by="  "), root)
+    assert not result.ok
+    assert result.reason == "gate_evidence.unchecked_tasks_waiver.approved_by 不能为空"
+
+
+def test_waiver_rejects_missing_approved_by(tmp_path: Path) -> None:
+    root, head = _origin_repo(tmp_path, tasks=WAIVER_TASKS)
+    result = archive_status.evaluate_gate(
+        _entry(head, gate_evidence={"verification_sha": head, "unchecked_tasks_waiver": {}}), root
+    )
+    assert not result.ok
+    assert result.reason == "gate_evidence.unchecked_tasks_waiver.approved_by 不能为空"
+
+
+def test_waiver_rejects_archive_commit_not_in_origin_main(tmp_path: Path) -> None:
+    root, head = _repo(tmp_path, tasks=WAIVER_TASKS)  # no refs/remotes/origin/main
+    result = archive_status.evaluate_gate(_waiver_entry(head), root)
+    assert not result.ok
+    archive_commit = _git(root, "log", "-1", "--format=%H", "--diff-filter=A", "--", f"{ARCHIVE_REL}/tasks.md")
+    assert result.reason == f"归档提交 {archive_commit[:8]} 不在 origin/main 中，或 git 不可用"
+
+
+def test_waiver_ignored_when_all_tasks_checked(tmp_path: Path) -> None:
+    root, head = _origin_repo(tmp_path, tasks="- [x] 1.1 done\n")
+    promotions, notes = archive_status.evaluate_promotions(
+        {"changes": [_waiver_entry(head)]}, root, {"cap-a"}
+    )
+    assert notes == []
+    assert promotions["cap-a"].covers[0].tasks_waived == 0
+    built = archive_status.build_inventory({}, (("cap-a", "A"),), promotions, "ontology:o.yaml")
+    note = built["cap-a"].evidence[1].note
+    assert "tasks-waived" not in note
+    assert note == f"archive-verified; gate sha {head[:12]}; coverage=full"

@@ -14,6 +14,14 @@ scope ID 会直接成为能力条目。启用本口径的产品，能力清单�
   ``gate_evidence.equivalent_report`` 里钉一份代码仓 HEAD 已提交、sha256 绑定的回执 JSON
   （回执须引用 verification_sha，且 archive_path / archive_commit 与映射一致），可作为
   等价证据放行；归档内已有 verification-report.md 时仍走原路径并忽略该声明；
+- SHA 标记匹配（Owner 2026-12-13）：等价回执对 verification_sha 的引用除整串相等外，
+  也接受它作为独立的完整 40 位十六进制标记出现在回执记录的 SHA 字符串值中（标记边界
+  用 ``(?<![0-9a-zA-Z])<sha>(?![0-9a-zA-Z])``；缩写与夹在更长十六进制串里的片段不算）；
+- 归档后任务豁免（Owner 2026-12-13）：tasks.md 有未勾选任务时，若条目在
+  ``gate_evidence.unchecked_tasks_waiver`` 显式声明豁免（``approved_by`` 非空字符串）、
+  未勾选任务全部是推送、回执类（Push / Receipt commit / 推送 / 回执提交 开头），且
+  加入 tasks.md 的归档提交已是 ``refs/remotes/origin/main`` 的祖先（git 事实核验），视为
+  tasks 条件满足并记录豁免数量；任一不成立即 fail closed，未声明时失败原因不变；
 - 其余本体能力仍为 ``present-unconfirmed``（目标能力，业务实现未扫描）；
 - scope ID（技术或业务）不直接进入能力清单；
 - 不启用任何代码扫描。
@@ -70,6 +78,7 @@ class GateResult:
     archive_date: str = ""
     verification_sha: str = ""
     evidence: str = "verification-report"
+    tasks_waived: int = 0
 
 
 @dataclass(frozen=True, slots=True)
@@ -80,6 +89,7 @@ class Cover:
     coverage: str
     scope: str
     evidence: str = "verification-report"
+    tasks_waived: int = 0
 
 
 @dataclass(frozen=True, slots=True)
@@ -155,6 +165,14 @@ def _is_ancestor(sha: str, code_root: Path) -> bool:
 
 _EQUIV_SHA_KEYS = ("verification_sha", "verification", "feature_commit", "feature_commits", "supporting_commits")
 _EQUIV_ID_KEYS = ("change_id", "change", "id")
+_WAIVER_TASK = re.compile(r"^(?:push\b|receipt\s+commit|推送|回执提交)", re.IGNORECASE)
+_SECTION_NUMBER = re.compile(r"^\s*\d+(\.\d+)*\s+")
+
+
+def _sha_token_in_values(sha: str, shas: set[str]) -> bool:
+    """True when sha appears as a standalone full 40-hex token inside any reference value."""
+    token = re.compile(r"(?<![0-9a-zA-Z])" + re.escape(sha) + r"(?![0-9a-zA-Z])")
+    return any(token.search(value) for value in shas)
 
 
 def _equivalent_report_problem(
@@ -219,7 +237,7 @@ def _equivalent_report_problem(
             shas.add(value)
         elif isinstance(value, list):
             shas.update(item for item in value if isinstance(item, str))
-    if sha not in shas:
+    if sha not in shas and not _sha_token_in_values(sha, shas):
         return f"等价证据未引用 verification_sha：{path}"
     archive_path = record.get("archive_path")
     if isinstance(archive_path, str) and archive_path.strip():
@@ -230,6 +248,60 @@ def _equivalent_report_problem(
         if not _is_ancestor(archive_commit.strip(), code_root):
             return "等价证据的 archive_commit 不是代码仓 HEAD 的祖先"
     return None
+
+
+def _git_text(code_root: Path, *args: str) -> tuple[str, bool]:
+    """Run git in code_root; returns (stdout, ok). ok is False when git is unavailable or fails."""
+    try:
+        completed = subprocess.run(
+            ["git", "-C", str(code_root), *args],
+            capture_output=True,
+            text=True,
+            timeout=30,
+            check=False,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return "", False
+    return completed.stdout, completed.returncode == 0
+
+
+def _waive_unchecked_tasks(
+    entry: Mapping[str, Any],
+    archive_rel: str,
+    tasks_path: Path,
+    code_root: Path,
+    completed: int,
+    total: int,
+) -> tuple[int, str]:
+    """Declarative waiver for post-archive push/receipt tasks; (waived, reason). reason == "" means ok."""
+    gate = entry.get("gate_evidence")
+    waiver = gate.get("unchecked_tasks_waiver") if isinstance(gate, Mapping) else None
+    if waiver is None:
+        return 0, f"tasks 未全部完成（{completed}/{total}）"
+    approved_by = waiver.get("approved_by") if isinstance(waiver, Mapping) else None
+    if not isinstance(approved_by, str) or not approved_by.strip():
+        return 0, "gate_evidence.unchecked_tasks_waiver.approved_by 不能为空"
+    body = tasks_path.read_text(encoding="utf-8")
+    unchecked_lines = [
+        match.group(0)[match.group(0).find("[ ]") + 3 :].strip()
+        for match in re.finditer(r"^-\s+\[ \][^\n]*", body, re.MULTILINE)
+    ]
+    for line_text in unchecked_lines:
+        task = _SECTION_NUMBER.sub("", line_text, count=1).strip()
+        if not _WAIVER_TASK.match(task):
+            return 0, f"未勾选的任务不属于归档后的推送、回执类：{line_text}"
+    archive_commit, log_ok = _git_text(
+        code_root, "--literal-pathspecs", "log", "-1", "--format=%H", "--diff-filter=A", "--", f"{archive_rel}/tasks.md"
+    )
+    archive_commit = archive_commit.strip()
+    if not log_ok or not _SHA40.fullmatch(archive_commit):
+        return 0, f"无法确定归档提交：{archive_rel}/tasks.md"
+    _, ancestor_ok = _git_text(
+        code_root, "merge-base", "--is-ancestor", archive_commit, "refs/remotes/origin/main"
+    )
+    if not ancestor_ok:
+        return 0, f"归档提交 {archive_commit[:8]} 不在 origin/main 中，或 git 不可用"
+    return len(unchecked_lines), ""
 
 
 def evaluate_gate(entry: Mapping[str, Any], code_root: Path) -> GateResult:
@@ -252,8 +324,15 @@ def evaluate_gate(entry: Mapping[str, Any], code_root: Path) -> GateResult:
     if not report_path.is_file() and not (isinstance(gate, Mapping) and "equivalent_report" in gate):
         return GateResult(False, "归档目录缺 verification-report.md")
     completed, total = _count_tasks(archive_dir / "tasks.md")
-    if total == 0 or completed != total:
+    if total == 0:
         return GateResult(False, f"tasks 未全部完成（{completed}/{total}）")
+    tasks_waived = 0
+    if completed != total:
+        tasks_waived, problem = _waive_unchecked_tasks(
+            entry, archive_rel, archive_dir / "tasks.md", code_root, completed, total
+        )
+        if problem:
+            return GateResult(False, problem)
     sha = str(gate.get("verification_sha", "")).strip() if isinstance(gate, Mapping) else ""
     if not _SHA40.fullmatch(sha):
         return GateResult(False, "gate_evidence.verification_sha 须为 40 位提交 SHA")
@@ -275,7 +354,7 @@ def evaluate_gate(entry: Mapping[str, Any], code_root: Path) -> GateResult:
         evidence = "equivalent-report"
     if not _is_ancestor(sha, code_root):
         return GateResult(False, "verification_sha 不是代码仓 HEAD 的祖先，或 git 不可用")
-    return GateResult(True, "ok", match.group("date"), sha, evidence)
+    return GateResult(True, "ok", match.group("date"), sha, evidence, tasks_waived)
 
 
 def evaluate_promotions(
@@ -296,6 +375,10 @@ def evaluate_promotions(
         if not gate.ok:
             notes.append(f"{label}：门禁核验未通过（{gate.reason}），其能力不晋升")
             continue
+        if gate.tasks_waived > 0:
+            notes.append(
+                f"{label}：未勾选的归档后任务 {gate.tasks_waived} 项按声明豁免（归档提交已在 origin/main）"
+            )
         for item in entry.get("capabilities") or []:
             if not isinstance(item, Mapping):
                 notes.append(f"{label}：capability 条目不是映射，已忽略")
@@ -317,6 +400,7 @@ def evaluate_promotions(
                         coverage=coverage,
                         scope=str(item.get("scope", "")).strip(),
                         evidence=gate.evidence,
+                        tasks_waived=gate.tasks_waived,
                     )
                 )
     return {cap_id: Promotion(tuple(items)) for cap_id, items in covers.items()}, notes
@@ -371,6 +455,7 @@ def build_inventory(
                     note=(
                         f"archive-verified; gate sha {cover.verification_sha[:12]}; coverage={cover.coverage}"
                         + ("" if cover.evidence == "verification-report" else "; evidence=equivalent-report")
+                        + (f"; tasks-waived={cover.tasks_waived}" if cover.tasks_waived > 0 else "")
                     ),
                 )
                 for cover in promotion.covers
