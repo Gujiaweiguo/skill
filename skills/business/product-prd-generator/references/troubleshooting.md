@@ -721,6 +721,16 @@ print('ontology OK')
 
 **Owner 口径（2026-10-21 裁决，A+B+C）**：11 件存量野值/缺失 review_status 全部裁 `absorbed`（执行计划见 docs 仓 lnkcrm reconciliation `review-status-migration-plan-20261021.md`，等在途会话落地后一批执行）。三条判定口径随裁决生效：①回执字段与台账矛盾时以 ledger decision_log 为准，迁移时同步修正回执陈旧字段；②push 由后续整链完成时 absorbed 不被 `pushed:false` 阻塞，迁移时回填 true 并注记证据来源；③**verification-only 批次的吸收证据形态 = waves 收口文本 + S6 台账快照（无 ledger change 实体），接受为有效 absorbed 证据**——后续同类回执（如 s6-d1b 形态）判定沿用此模板。
 
+## implementation-return 报告：已吸收（`absorbed`）的镜像回执在归一化视图里报 `review_owner` 缺失
+
+**症状**（2026-12 lnkretail 两批实证）：`implementation_return_report` 对一份 `review_status=absorbed` 的 Docs 镜像回执给出三段结果——原文严格校验 0 错误，归一化视图却报 1 项 `'review_owner' is a required property`，同时动作清单里有一条 `{"field": "review_owner", "action": "projected-out"}`。项目侧原始回执（`pending`）在原文与视图下都通过。
+
+**根因**：归一化视图按设计只保留契约键，`review_owner` 被投影丢弃并如实记为 `projected-out`；共享 schema 规定 `absorbed` 时 `review_owner` 必填，这条条件校验在视图里必然失败。是视图投影的结果，不是源件缺陷。
+
+**处置**：三段结果如实登记——原文通过、视图报错并注明原因；不要为了让视图通过去改源件或镜像，也不要把它表述为源件严格校验失败。CLI 退出码以原文结果为准（原文通过即 0）。日后若要让视图自洽，需在本模块或 compat 归一里保留 `review_owner`，属代码变更，另走 change。
+
+**验证**：对同一批的 `pending` 原件与 `absorbed` 镜像各跑一次 `uv run --extra dev python -m product_prd_generator.implementation_return_report <file>`，比对 `source`、`normalized` 与 `normalization.actions` 三处。
+
 ## 活状态测试：产品代码仓推进后 lnk<X> fixture 族集体失败
 
 **现象**（2026-10-26 lnkcard 实证）：产品代码仓归档 change / 产生提交后，断言**真实仓库当前状态**的测试族集体失败（本轮 4 个：`test_product_governance_contracts` 的 authority 语义、`test_paths` 的 resolve_code_root 门禁、`test_code_map_rules` 的真实仓提取、`test_empty_baseline_reconcile` 的合成用例污染）。这不是回归，而是**基线漂移**：fixture 快照停留在 onboarding 时的空仓状态（零提交、openspec/specs 空）。

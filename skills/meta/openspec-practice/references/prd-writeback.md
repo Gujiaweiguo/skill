@@ -89,7 +89,7 @@ docs 侧必须记录：
 5. 读取必要代码落点和测试证据；按「交付三元组与逐 change 记录」登记 docs 侧与项目仓侧指针。
 6. 判断 PRD gap 状态：已实现 / 已合并到其他能力 / 暂缓 / code_map 漏判 / 仍未处理。
 7. 更新前先列出候选 changes、目标 PRD、将修改的 PRD 文件和范围，以及按 `implementation-return.schema.json` 组织的 `proposed_updates` 清单，等用户确认。
-8. 吸收 implementation-return 前必须先复跑严格校验（Draft202012 + 共享 `implementation-return.schema.json`，**先于任何 canonical 更新执行**），并引用报告模块 `strict_validation_report` 的**三段结果**——①原文严格校验（错误数与错误路径）、②规范化动作（含 warnings 与原始值）、③规范化后独立校验结果（剩余错误路径与计数）——作为三个独立事实登记；仅规范化后通过不得表述为原文严格通过，缺字段不得补造 `review_owner` / `verification_refs` / change 标识等事实凑通过。源件保持原文不改写。
+8. 吸收 implementation-return 前必须先复跑严格校验（Draft202012 + 共享 `implementation-return.schema.json`，**先于任何 canonical 更新执行**），并引用报告模块 `strict_validation_report` 的**三段结果**——①原文严格校验（错误数与错误路径）、②规范化动作（含 warnings 与原始值）、③规范化后独立校验结果（剩余错误路径与计数）——作为三个独立事实登记；仅规范化后通过不得表述为原文严格通过，缺字段不得补造 `review_owner` / `verification_refs` / change 标识等事实凑通过。源件保持原文不改写。已吸收（`absorbed`）的 Docs 镜像回执在规范化视图里会报 `'review_owner' is a required property`：这是视图把 `review_owner` 投影丢弃所致，不是源件缺陷，按三段结果如实登记即可（成因与处置见 product-prd-generator 的 `references/troubleshooting.md`）。
 9. 用户确认后再进入回写；canonical 更新仍须由 destination owner 审核接受。用户确认仅在其身份为 destination owner 或获授权代理时才满足该审核门。不改目标项目代码，不创建目标项目 change。
 
 用户确认必须落盘为 owner decision record；至少包含 `status`、`decision`、`owner`、`OWNER SIGN-OFF`、`approved_changes` 和 `forbidden_changes`。会话中的口头“已批准”不作为独立审计证据。
