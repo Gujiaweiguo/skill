@@ -222,6 +222,140 @@
       },
       "additionalProperties": true
     },
+    "authorized_dev_db_verification": {
+      "$comment": "authorized-dev-db-verification 回执扩展（change add-authorized-dev-db-verification-mode，契约 v2.4「授权开发库核验包」）：仅当回执来自 authorized-dev-db-verification 执行分支（postgres-shared 共享实例上 lnkcre_dev 应用既有 migration 000352/up 的窄授权核验）时携带。schema 层全字段 optional、只声明形态：模式/版本/台账一致性、必填字段集、target_db 精确等于 postgres-shared/lnkcre_dev/dev、migration 逐字等于 000352 + up、效果精确枚举且落在授权库内、package_authorization 签发授权必填、消费点与 package_consumed 一致性、禁止 DOWN/reset/drop/truncate/delete/commit/push/archive/spec-sync/apply、禁止伪造 implementation/archive/push 声明等跨字段规则由 implementation_return_compat.authorized_dev_db_verification_return_violations 协议校验与 protocol tests 实施，权限语义不在 schema 散复制。legacy / controlled-verification 模式不带本字段，不受影响；本分支与 controlled_verification 台账互不触发（完全隔离）。",
+      "type": "object",
+      "properties": {
+        "result": {"enum": ["blocked", "passed", "failed", "partial"]},
+        "consumption_point": {"enum": ["preflight-blocked", "first-side-effect", "runtime-start"]},
+        "blocking_stage": {"type": "string", "minLength": 1},
+        "package_authorization": {
+          "$comment": "签发授权标识（包签发时点 Owner 决策的授权字符串）——形态只声明非空字符串；「缺失即无本模式」的条件必填由 compat 协议校验承担。",
+          "type": "string",
+          "minLength": 1
+        },
+        "target_db": {
+          "$comment": "实际连接的实例/库标识（cluster/database/environment）；精确值 postgres-shared/lnkcre_dev/dev 由 compat 协议校验 fail-closed，schema 只声明形态。",
+          "type": "object",
+          "properties": {
+            "cluster": {"type": "string", "minLength": 1},
+            "database": {"type": "string", "minLength": 1},
+            "environment": {"type": "string", "minLength": 1},
+            "identity": {"type": "string"}
+          },
+          "additionalProperties": true
+        },
+        "applied_migrations": {
+          "$comment": "实际应用的 migration 清单（版本/方向/命令/身份/退出码）；direction 词表含 down 仅为形态声明，非 up 一律由 compat 协议校验拒绝；版本精确等于 000352 同样由协议层承担。",
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "version": {"type": "string", "minLength": 1},
+              "direction": {"enum": ["up", "down"]},
+              "command": {"type": "string"},
+              "identity": {"type": "string"},
+              "exit_code": {"type": ["integer", "null"]}
+            },
+            "additionalProperties": true
+          }
+        },
+        "resources": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "resource_id": {"type": "string", "minLength": 1},
+              "kind": {"type": "string"},
+              "identity": {"type": "string"},
+              "isolated": {"type": "boolean"},
+              "disposable": {"type": "boolean"}
+            },
+            "additionalProperties": true
+          }
+        },
+        "commands": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "command": {"type": "string"},
+              "exit_code": {"type": ["integer", "null"]},
+              "resource_id": {"type": "string"},
+              "identity": {"type": "string"}
+            },
+            "additionalProperties": true
+          }
+        },
+        "effects": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "resource_id": {"type": "string"},
+              "identity": {"type": "string"},
+              "operation": {"type": "string"},
+              "target": {"type": "string"}
+            },
+            "additionalProperties": true
+          }
+        },
+        "observations": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "resource_id": {"type": "string"},
+              "phase": {"enum": ["before", "after"]},
+              "evidence_hash": {"type": "string"}
+            },
+            "additionalProperties": true
+          }
+        },
+        "cleanup": {
+          "type": "object",
+          "properties": {
+            "status": {"enum": ["not-required", "succeeded", "failed", "partial", "skipped"]},
+            "actions": {"type": "array", "items": {"type": "object", "additionalProperties": true}}
+          },
+          "additionalProperties": true
+        },
+        "limits": {"type": "object", "additionalProperties": true},
+        "findings": {
+          "type": "array",
+          "items": {
+            "anyOf": [
+              {"type": "string"},
+              {"type": "object", "additionalProperties": true}
+            ]
+          }
+        },
+        "evidence_hashes": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "algorithm": {"enum": ["sha256", "sha512"]},
+              "value": {"type": "string", "minLength": 1}
+            },
+            "additionalProperties": true
+          }
+        },
+        "protected_surfaces": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "surface": {"type": "string", "minLength": 1},
+              "comparison": {"enum": ["untouched", "deviation"]}
+            },
+            "additionalProperties": true
+          }
+        },
+        "deviations": {"type": "array", "items": {"type": "object", "additionalProperties": true}}
+      },
+      "additionalProperties": true
+    },
     "head_revision": {"type": ["string", "null"]},
     "pushed": {"type": "boolean"},
     "commits_ahead_of_origin_main": {"type": ["integer", "null"]},

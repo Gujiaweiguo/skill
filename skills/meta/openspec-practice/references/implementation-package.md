@@ -96,7 +96,7 @@ fi
 uv run --no-sync scripts/check_release_anchors.py "${anchor_args[@]}"
 ```
 
-发现入口缺失、路径偏离、签发文件字节不同或输入锚点不匹配时，列出具体路径和失败原因，暂停交付及输出执行命令。发布和同步按 docs 仓既有授权办理。本检查适用于新交付和刷新，历史实际消费记录按下文勘误模式处理。controlled-verification 包另有 executor 版本兼容的**签发与发布门禁**（见「受控核验包」小节第 5 条），仅对该包型适用。
+发现入口缺失、路径偏离、签发文件字节不同或输入锚点不匹配时，列出具体路径和失败原因，暂停交付及输出执行命令。发布和同步按 docs 仓既有授权办理。本检查适用于新交付和刷新，历史实际消费记录按下文勘误模式处理。controlled-verification 与 authorized-dev-db-verification 包另有 executor 版本兼容的**签发与发布门禁**（分别见「受控核验包」小节第 5 条、「授权开发库核验包」小节第 6 条），仅对该两类包型适用。
 
 ### 默认交付物（released 时）
 
@@ -143,9 +143,10 @@ uv run --no-sync scripts/check_release_anchors.py "${anchor_args[@]}"
 | | `plan-and-apply` | 允许项目侧在**明确授权的 change ID 清单内**先创建/补齐 OpenSpec proposal/design/tasks/spec，strict validate 通过后再 apply |
 | | `read-only-verification` | 零写面核验授权：允许读取目标仓一切文件并输出核验结论（findings 回执），不创建/不修改任何 change 与代码。用于「docs 侧主张需代码级实证后再定实施」的前置波次（2026-11-01 lnkcre W1 首用：PRD impl_status 代码级核验 + 缺陷实锤 + 下一批切片清单产出） |
 | | `controlled-verification` | 受控核验授权：在**隔离、可弃置测试资源**上执行真实运行时验收（可含经显式授权的数据库写/迁移、临时导出产物），**不 apply 任何 change、不改产品代码与测试**。必须配 `change_policy: none` + `allowed_change_ids: []` + 显式 `executor_protocol_version`，并携带封闭的隔离效果清单（见「受控核验包」小节） |
+| | `authorized-dev-db-verification` | 授权开发库核验（v2.4，窄范围一次性注册）：仅在 postgres-shared 共享实例上**已登记的 dev 共享应用库**，按**显式当前 Owner 授权**应用**既有 migration**并核验其效果。必须配 `change_policy: none` + `allowed_change_ids: []` + `executor_protocol_version: authorized-dev-db-verification/1` + 精确资源/身份/命令/效果清单；不 apply 任何 change、不改产品代码与测试（见「授权开发库核验包」小节） |
 | `change_policy` | `consume-existing`（默认） | 只消费目标仓已存在的 change；发现缺失即回呼，不自行创建 |
 | | `create-or-consume` | 存在则消费、缺失则在授权清单内创建/补齐 |
-| | `none` | 不消费、不创建任何 change；仅对 `read-only-verification` 与 `controlled-verification` 模式合法 |
+| | `none` | 不消费、不创建任何 change；仅对 `read-only-verification`、`controlled-verification` 与 `authorized-dev-db-verification` 模式合法 |
 
 约束：
 
@@ -163,6 +164,7 @@ uv run --no-sync scripts/check_release_anchors.py "${anchor_args[@]}"
    | `plan-and-apply` | 按 consume-existing 解释（封闭 `allowed_change_ids` 仍必须存在） | 正常（清单仍必须） | 合法（需封闭 `allowed_change_ids`） | 拒绝（无执行对象） | 拒绝 |
    | `read-only-verification` | 按 `none` + `[]` 解释，不授予任何写面 | 仅作**无写权限的旧别名**接受，不据此 apply | **拒绝**（无实现模式默认可覆盖） | 合法；须配 `allowed_change_ids: []`（封闭空集，字段存在不构成拒绝；非空集拒绝） | 拒绝 |
    | `controlled-verification` | **拒绝**（模式必须显式声明，无缺省解释） | **拒绝** | **拒绝** | 合法；须配 `allowed_change_ids: []`（封闭空集；非空集拒绝）+ 显式 `executor_protocol_version` + 封闭隔离效果清单 | 拒绝 |
+   | `authorized-dev-db-verification` | **拒绝**（模式必须显式声明，无缺省解释） | **拒绝** | **拒绝** | 合法；须配 `allowed_change_ids: []`（封闭空集；非空集拒绝）+ 显式 `executor_protocol_version: authorized-dev-db-verification/1` + 精确目标库/命令/效果清单（见「授权开发库核验包」小节） | 拒绝 |
    | 未知/null/畸形 | 拒绝 | 拒绝 | 拒绝 | 拒绝 | 拒绝 |
 
    执行侧 preflight 判定步骤见 `implementation-package-execution/references/execution-protocol.md`（引用本矩阵，不复制）。
@@ -226,6 +228,18 @@ fail-closed 反例（四类，均阻断在副作用前）：
 2. 资源是业务库、既有用户/权限行集或无法证明可弃置/隔离的共享资源 → **连接前即停**；
 3. 所需操作未在清单显式授予（权限缺位即拒绝，不因「验证需要」推断扩权）→ **在任何带副作用的命令执行前拒绝**；
 4. `executor_protocol_version` 缺失，或执行器不支持该版本 → **在任何带副作用的命令执行前拒绝**（含签发侧门禁未过即不 release）。
+
+## 授权开发库核验包（authorized-dev-db-verification，v2.4）
+
+`authorized-dev-db-verification` 是与受控核验并列的**独立非 apply 执行模式**，协议版本固定为 `authorized-dev-db-verification/1`。它针对一个窄范围场景注册：**在 postgres-shared 共享实例上，对已登记的 dev 共享应用库（dev shared app DB）应用既有 migration 并核验其效果**。与 `controlled-verification/1` 的关系：**并存、互不覆盖、互不放宽**——本模式不要求目标库 disposable/隔离证明（dev 共享应用库本就不是可弃置资源），代价是把授权面收得更窄：只接受显式 `change_policy: none` + `allowed_change_ids: []` + `executor_protocol_version` + 逐字登记的库与 migration，任何偏差一律 fail closed。
+
+1. **模式判定先于一切副作用**：包必须显式写 `execution_mode: authorized-dev-db-verification` + `change_policy: none` + `allowed_change_ids: []`（封闭空集）+ 显式 `executor_protocol_version: authorized-dev-db-verification/1`。policy 非 `none`、清单非空、mode 缺失/null/畸形、协议版本不是该值，或执行器不支持该版本 → **在任何带副作用的命令执行前拒绝**；旧执行器与旧契约不得把该值落回任何默认分支。本模式不进入任何实现/apply 生命周期，也不改变既有四模式及其缺省行为。
+2. **目标库窄授权**：唯一允许的写面 = postgres-shared 共享实例上**包内逐字登记的 dev 共享应用库**（精确实例/库名标识），且只能因**显式当前 Owner 授权**操作——授权必须来自本包签发时点的 Owner 决策表，不得引用历史授权或从环境推断。目标库不要求 disposable/隔离证明，但**生产库（prod）、其他任何库、未在包内登记的库一律连接前即拒**。本模式不构成对共享库写入的一般授权：任何其他共享库操作须另行签发包并单独裁决。
+3. **精确资源/身份/命令/效果清单**：执行前包必须把写面写成封闭、机器可查的清单，逐项绑定到包锚点——**资源**（精确共享实例 + 库名 + 连接身份/端口）、**命令**（精确的 migration 应用命令形态与参数，逐字写入包体，含目标 migration 版本号，禁通配/无界）、**身份**（执行迁移的数据库身份）、**许可效果集**（仅「应用指定既有 migration 的 UP 方向」这一效果，效果可归因到清单内资源与身份）、**前后观测**（migration 前后的 schema 版本/迁移台账取证计划，只记录效果、绝不事后追认授权）、**停止条件**。缺项、无界或运行中出现未申报效果 → 停止受影响活动、保全证据、如实报 blocked/failed，不得静默扩清单。
+4. **硬禁止清单（fail closed，副作用前拒绝）**：DDL（清单外任何结构变更）、migration DOWN/回滚、清库/TRUNCATE/重置、删除或重置现有测试数据（保留既有测试数据是本模式前提；migration 自身的数据效果除外，逐项登记）、清单外任何额外 SQL、产品代码与测试写入、OpenSpec 创建/修改/apply、commit/archive/spec sync/push、docs 写入、prod 与其他库。清单未显式授予的操作缺省即拒绝，不因「验证需要」推断扩权。
+5. **一次性消费与核验回执**：消费时点沿用受控核验包第 4 条口径（首个已申报副作用或运行时启动，孰先；仅 preflight 阶段被阻断的包 `package_consumed=false`）。回执使用该模式专属核验形态（与 controlled-verification 核验回执对齐）：`changes=[]`；台账在受控核验回执字段基础上另必填 `target_db`（实际连接的实例/库标识）、`applied_migrations`（实际应用的 migration 版本与命令退出码）、migration 前后 schema 版本观测；**不得声称** `phase_record`、feature commit、archive、spec sync、push 或实施完成。
+6. **签发与发布门禁**：沿用受控核验包第 5 条 executor 版本兼容门禁——签发前必须只读核对目标仓执行器已声明支持 `authorized-dev-db-verification/1` 及该分支，证据路径 + 哈希记入输入锚定；无法确认或确认不支持 → 不得 release（保持 draft）；preflight 可变事实刷新时协议版本不得静默变更。
+7. **不泛化声明**：本模式是**窄范围一次性注册**，只覆盖「dev 共享应用库上应用既有 migration 的核验」这一场景，**不是可复用的共享库写入模板**——后续任何共享库写需求（含同库不同操作、不同库同操作）都须重新签发包并经 Owner 单独裁决；`controlled-verification/1` 的可弃置/隔离要求未被本模式放宽，两者判据各自独立。
 
 ## 权限优先级与项目侧执行入口（v1.4）
 
@@ -388,3 +402,4 @@ fail-closed 反例（四类，均阻断在副作用前）：
 | v2.1 | 2026-11-13 | align-governance-handoff-contracts 落地（OQ-2 裁决口径：只读模式有副作用命令默认拒绝，仅包内显式列举且事前明确授权时在批准边界内可执行；DB 写入/迁移永远 denied；DB 只读查询须范围 + 连接授权，与 DB 写入分属不同权限面；前后状态核对只是证据，不替代授权）：①执行侧 read-only-verification 分支闭合——mode × policy 语义矩阵收为契约唯一权威（含 `none` 枚举、只读缺省 none/[] 解释与分支短路、未知/null/畸形 mode·policy 拒绝，无创建模式通用条件先于只读分支评估）、findings 型回执最小显式字段与 changes=[] 的协议条件/schema 形状校验分离（无协议解析器，不宣称机械拒绝）、约束 5 补「核验回执不得借发射获得 docs 写面授权」；②新增「版本三分与勘误模式」小节（签发/实际消费/当前版本三分、未消费 refresh 记版本切换与适用条件、已消费勘误保留消费锚点、时间戳只证明自身事件、字节匹配≠当前适用、不自动追认偏差）；③消费守卫补「空桩 ≠ 未实施证明」，执行前按目标侧证据渠道（既有回执/active changes/feature commits）交叉核对；④规则 9 补生命周期推进责任（执行侧只产完整回执不改 docs 包体，docs 核验后 executed，逐项处置后 absorbed/reconciled，不因停驻天数自动吸收）。执行侧细则展开见 implementation-package-execution/references/execution-protocol.md |
 | v2.2 | 2026-12-03 | 一次性真实窗口核验包（lnkreport 共享 PostgreSQL 取证弧线复盘，复利工程 user-approved）：新增同名小节四条（离线先行、可离线事实写进合同、锚点按易变性分类、停止时留证）；硬规则 4 补输入锚表绝对路径与签发后读者视角复核；版本三分补第 7 条（裁定行版本号与刷新补记） |
 | v2.3 | 2026-12-12 | add-controlled-isolated-verification-mode 落地：①执行模式表新增 `controlled-verification`（独立非 apply 受控核验模式，须 `change_policy: none` + `allowed_change_ids: []` + 显式 `executor_protocol_version`）；②mode × policy 矩阵增补该行（除 `none` 列合法外全部拒绝，无缺省解释，未知组合照旧 fail closed），`change_policy: none` 合法模式扩为 read-only-verification 与 controlled-verification，既有三模式及缺省行为零改动；③新增「受控核验包」小节四条：封闭隔离效果清单（精确资源/命令/身份/效果集/定量上限/保护资源/前后观测/清理回读/停止条件，业务库与共享资源连接前即拒、未申报效果停手保全证据）、最小权限逐项独立授予（保护项永拒不可授予：代码/测试、OpenSpec、业务库、既有权限行、提权、commit/archive/sync/push、docs 写入）、一次性消费窗口（首个已申报副作用或运行时启动孰先；仅 preflight 阻断保持未消费）、模式专属核验回执（findings + 效果台账，不得声称实施/归档/推送）；④包体骨架补 controlled-verification 专用行；⑤新增「受控核验包示例」小节（正向占位骨架 + 四类 fail-closed 反例）与第 5 条「签发与发布门禁」（executor 版本兼容只读核对、不过门禁不 release、刷新不得静默变更协议版本），签发路径检查末尾加指向句；执行侧细则见 implementation-package-execution/references/execution-protocol.md（引用本矩阵，不复制） |
+| v2.4 | 2026-12-25 | add-authorized-dev-db-verification-mode 落地（Owner 已裁决：允许先补协议，后续在 postgres-shared 共享应用库 lnkcre_dev 应用既有 migration 000352；生产排除；现有测试数据保留，不清库、不重置）：①执行模式表新增 `authorized-dev-db-verification`（独立非 apply 授权开发库核验模式，协议版本 `authorized-dev-db-verification/1`，不放宽 controlled-verification/1）；②mode × policy 矩阵增补该行（只接受显式 `change_policy: none` + `allowed_change_ids: []` + `executor_protocol_version`，其余列全拒绝），`change_policy: none` 合法模式扩为三种；③新增「授权开发库核验包」小节七条：目标库不要求 disposable 但只能因显式当前 Owner 授权操作已登记的 dev shared app DB（prod/其他库/未登记库连接前即拒）、精确资源/身份/命令/效果清单与前后观测、硬禁止清单（DDL/DOWN/清库/重置/额外 SQL/代码测试/OpenSpec/commit/archive/spec sync/push/docs fail closed）、一次性消费窗口与专属核验回执（target_db + applied_migrations + schema 版本观测）、沿用 executor 版本兼容签发门禁、窄范围注册不泛化成共享库写入通用模板；④签发路径检查末尾指向句同步扩为两类包型；既有四模式及缺省行为零改动；执行侧细则见 implementation-package-execution/references/execution-protocol.md |

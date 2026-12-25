@@ -174,14 +174,17 @@ class ExecutionProtocolContractTest(unittest.TestCase):
                 self.fail(f"line {n}: fenced block opened inside an open block ({open_info!r})")
         self.assertIsNone(open_info, "unclosed code fence at end of execution-protocol.md")
 
-    def test_exactly_three_permission_declaration_templates(self) -> None:
+    def test_exactly_four_permission_declaration_templates(self) -> None:
         headings = [ln for ln in self.protocol_lines if ln.startswith("## 权限宣告")]
-        self.assertEqual(len(headings), 3, headings)
+        self.assertEqual(len(headings), 4, headings)
         self.assertTrue(any(ln == "## 权限宣告（package_id: <id>）" for ln in headings))
         self.assertTrue(
             any("execution_mode: read-only-verification" in ln for ln in headings)
         )
         self.assertTrue(any("execution_mode: controlled-verification" in ln for ln in headings))
+        self.assertTrue(
+            any("execution_mode: authorized-dev-db-verification" in ln for ln in headings)
+        )
 
     # --- executor protocol version (contract decision 6) --------------------
 
@@ -191,14 +194,26 @@ class ExecutionProtocolContractTest(unittest.TestCase):
             None,
         )
         self.assertIsNotNone(line, "executor must declare its supported protocol versions")
-        declared = set(re.findall(r"`(controlled-verification/\d+)`", line))
+        # 同时抓 controlled 与 authorized-dev-db 两种版本形态，并与共享集合对账。
+        declared = set(
+            re.findall(r"`((?:controlled|authorized-dev-db)-verification/\d+)`", line)
+        )
         self.assertTrue(declared, line)
         self.assertEqual(
             declared,
             set(self.compat.SUPPORTED_EXECUTOR_PROTOCOL_VERSIONS),
             "executor supported set drifted from implementation_return_compat",
         )
-        self.assertIn("任何带副作用的命令执行前", line)
+        # authorized 分支在共享校验器中用自己的固定常量，不接受 controlled 版本。
+        self.assertIn(
+            "authorized-dev-db-verification/1",
+            self.compat.SUPPORTED_EXECUTOR_PROTOCOL_VERSIONS,
+        )
+        self.assertEqual(
+            self.compat.AUTHORIZED_DEV_DB_VERIFICATION_PROTOCOL_VERSION,
+            "authorized-dev-db-verification/1",
+        )
+        self.assertIn("任何带副作用命令执行前、任何数据库连接前", line)
         self.assertIn("不落回任何默认分支", line)
 
     # --- permission boundary (tasks 2.1 / 2.4) ------------------------------
@@ -242,6 +257,57 @@ class ExecutionProtocolContractTest(unittest.TestCase):
         # No implementation-mode grant may leak into the controlled template.
         for leaked in ("精确 pathspec commit", "范围内代码与测试"):
             self.assertFalse(any(leaked in r[0] for r in rows), leaked)
+
+    # --- authorized-dev-db-verification template boundaries (v2.4) -----------
+
+    AUTHORIZED_TEMPLATE_HEADING = (
+        "## 权限宣告（package_id: <id>，execution_mode: authorized-dev-db-verification）"
+    )
+
+    def _authorized_template_block(self) -> str:
+        return _fenced_block_containing(
+            self.protocol_lines, self.AUTHORIZED_TEMPLATE_HEADING
+        )
+
+    def test_authorized_template_pins_exact_resource_and_migration(self) -> None:
+        block = self._authorized_template_block()
+        self.assertIn(self.AUTHORIZED_TEMPLATE_HEADING, block)
+        # 精确资源边界：cluster postgres-shared / DB lnkcre_dev / dev 环境。
+        for literal in ("`postgres-shared`", "`lnkcre_dev`", "dev 环境"):
+            self.assertIn(literal, block)
+        # 精确迁移边界：000352 / UP 方向（与本仓回执校验器固定常量对账）。
+        self.assertIn("`000352`", block)
+        self.assertIn("UP", block)
+        self.assertEqual(
+            self.compat.AUTHORIZED_DEV_DB_MIGRATION_VERSION, "000352"
+        )
+        self.assertEqual(
+            self.compat.AUTHORIZED_DEV_DB_MIGRATION_DIRECTION, "up"
+        )
+        # 唯一写面必须与共享校验器的授权资源一致。
+        self.assertIn(self.compat.AUTHORIZED_DEV_DB_RESOURCE_ID, "postgres-shared/lnkcre_dev")
+
+    def test_authorized_template_does_not_require_disposable(self) -> None:
+        """dev 共享应用库不是可弃置资源：模板不得要求 isolated/disposable。"""
+        block = self._authorized_template_block()
+        self.assertNotIn("isolated: true", block)
+        self.assertNotIn("disposable: true", block)
+        for row in _table_rows(block):
+            if "数据库连接" in row[0]:
+                self.assertNotIn("disposable", row[1], row)
+                self.assertNotIn("隔离", row[1], row)
+
+    def test_authorized_template_denies_down_and_push(self) -> None:
+        rows = _table_rows(self._authorized_template_block())
+        down = next(r for r in rows if r[0].startswith("DOWN / 回滚"))
+        self.assertIn("denied", down[1], down)
+        self.assertIn("永不可授予", " | ".join(down), down)
+        push = next(r for r in rows if r[0] == "push")
+        self.assertIn("denied", push[1], push)
+        self.assertIn("永不可授予", " | ".join(push), push)
+        # 其他数据库（prod / 非 lnkcre_dev）连接前即拒。
+        other_db = next(r for r in rows if r[0].startswith("其他数据库"))
+        self.assertIn("denied", other_db[1], other_db)
 
     def test_controlled_branch_skips_implementation_loop(self) -> None:
         start = next(

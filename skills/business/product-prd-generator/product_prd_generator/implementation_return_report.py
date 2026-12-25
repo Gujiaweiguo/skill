@@ -19,17 +19,29 @@
 ``implementation_return_compat.controlled_verification_return_violations`` 承担，
 与 JSON schema 校验明确分离——schema 只验形态，不伪称做了 conditional enforcement。
 
-CLI（退出码语义：source 是裁决输入；受控核验协议级违约同样计入失败）::
+第五段 ``authorized_dev_db_verification``（change add-authorized-dev-db-verification-mode）：
+回执触发 authorized-dev-db-verification 分支（postgres-shared 上 lnkcre_dev 应用
+migration 000352/up 的窄授权核验）时，协议级跨字段条件由
+``implementation_return_compat.authorized_dev_db_verification_return_violations``
+承担，与 controlled 分支完全隔离——controlled/legacy 回执该段 present 恒为
+False，行为不变。
+
+CLI（退出码语义：source 是裁决输入；受控核验/授权开发库核验协议级违约同样计入
+失败）::
 
     uv run python -m product_prd_generator.implementation_return_report <return.json>
 
-    0 = source 严格校验通过（即使 normalized 另有结果），且无受控核验协议级违约
+    0 = source 严格校验通过（即使 normalized 另有结果），且无 controlled /
+        authorized-dev-db 协议级违约
     1 = source 严格校验失败（即使 normalized 通过，也不冒称源件通过）；或回执触发
-        controlled-verification 分支且存在协议级违约（见 strict_validation_report）
+        controlled-verification / authorized-dev-db-verification 分支且存在协议级
+        违约（见 strict_validation_report）
     2 = 依赖缺失 / 输入文件不可读或非 object 等操作性错误
 
-legacy 回执（不带 ``controlled_verification`` / ``executor_protocol_version``，且
-``execution_mode`` 不是 ``controlled-verification``）不触发受控分支，退出码行为不变。
+legacy 回执（不带 ``controlled_verification`` / ``authorized_dev_db_verification``，
+``execution_mode`` 既非 ``controlled-verification`` 也非
+``authorized-dev-db-verification``，且 ``executor_protocol_version`` 不是
+``authorized-dev-db-verification/1``）不触发两个新分支，退出码行为不变。
 """
 
 from __future__ import annotations
@@ -41,6 +53,8 @@ from pathlib import Path
 from typing import Any
 
 from product_prd_generator.implementation_return_compat import (
+    authorized_dev_db_verification_branch_engaged,
+    authorized_dev_db_verification_return_violations,
     controlled_verification_branch_engaged,
     controlled_verification_return_violations,
     normalize_implementation_return,
@@ -173,12 +187,15 @@ def strict_validation_report(raw: dict[str, Any]) -> dict[str, Any]:
           "normalization": {"warnings": […], "actions": [{"field", "action",
                                                           "source_value", "view_value"}, …]},
           "normalized": {"ok", "error_count", "errors": […]},
-          "controlled_verification": {"present", "violations": […]}  # 受控分支协议级跨字段条件，与 schema 分离
+          "controlled_verification": {"present", "violations": […]},  # 受控分支协议级跨字段条件，与 schema 分离
+          "authorized_dev_db_verification": {"present", "violations": […]}  # 授权开发库核验分支，与 schema 及受控分支均分离
         }
 
     ``controlled_verification.present`` 表示回执触发了 controlled-verification
     分支（按 ``controlled_verification_branch_engaged`` 的触发条件判定，而非只看
     台账键是否存在）；触发后省略台账同样计入 ``violations``。
+    ``authorized_dev_db_verification.present`` 同理（authorized-dev-db 专属信号
+    触发，且不触发 controlled 分支——两分支完全隔离）。
 
     source 校验独立的深拷贝原件；normalized 校验 compat helper 的归一化视图，
     允许仍失败（剩余错误如实列出）。warnings/actions 保留原始值，不猜测映射、
@@ -208,6 +225,16 @@ def strict_validation_report(raw: dict[str, Any]) -> dict[str, Any]:
         "controlled_verification": {
             "present": controlled_verification_branch_engaged(raw),
             "violations": controlled_verification_return_violations(raw),
+        },
+        # authorized-dev-db-verification 分支（change add-authorized-dev-db-
+        # verification-mode）：协议级跨字段条件单独成段，与 JSON schema 校验明确
+        # 分离（schema 只验形态、字段全 optional）。以 source（原始回执）为裁决
+        # 输入；legacy / controlled 回执 present=False、violations 恒空，报告语义
+        # 不变；本分支信号同样不改变 controlled_verification 段的触发判定（两
+        # 分支完全隔离）。
+        "authorized_dev_db_verification": {
+            "present": authorized_dev_db_verification_branch_engaged(raw),
+            "violations": authorized_dev_db_verification_return_violations(raw),
         },
     }
 
@@ -245,13 +272,15 @@ def main(argv: list[str] | None = None) -> int:
         return 2
 
     print(json.dumps(report, ensure_ascii=False, indent=2, default=str))
-    # 退出码看 source 与受控核验协议级违约：normalized 通过不能追溯为源件通过
-    # （A4 红线）；受控分支由回执自身的新键触发，legacy 回执 violations 恒空，
+    # 退出码看 source 与两个协议分支的协议级违约：normalized 通过不能追溯为
+    # 源件通过（A4 红线）；分支由回执自身的新键触发，legacy 回执 violations 恒空，
     # 退出码行为不变。协议违约时 schema 形态可能仍然通过——此时同样返回 1，
     # 否则「发射前以退出码为准」的守卫会放行违约回执。
     controlled = report["controlled_verification"]
+    dev_db = report["authorized_dev_db_verification"]
     failed = not report["source"]["ok"] or (
-        controlled["present"] and bool(controlled["violations"])
+        (controlled["present"] and bool(controlled["violations"]))
+        or (dev_db["present"] and bool(dev_db["violations"]))
     )
     return 1 if failed else 0
 

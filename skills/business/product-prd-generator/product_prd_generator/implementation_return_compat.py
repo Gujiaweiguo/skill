@@ -49,9 +49,15 @@ _SCALAR = (str, int, float, bool)
 # 复制进 schema。
 # ---------------------------------------------------------------------------
 
-# executor 支持的受控验证协议版本（首个副作用前校验；缺失/不支持 fail-closed）。
-SUPPORTED_EXECUTOR_PROTOCOL_VERSIONS: frozenset[str] = frozenset(
-    {"controlled-verification/1"}
+# executor 支持的受控核验协议版本（首个副作用前校验；缺失/不支持 fail-closed）。
+# 2026-12-25 起（change add-authorized-dev-db-verification-mode）同时包含
+# authorized-dev-db-verification/1——两个分支各自的版本校验仍用各自常量：
+# controlled 分支查本集合（集合与 executor 协议文首声明对账），authorized-dev-db
+# 分支用固定常量 AUTHORIZED_DEV_DB_VERIFICATION_PROTOCOL_VERSION，不接受
+# controlled 版本。有序 tuple（controlled 在前）：兼容既有测试按插入序取首个。
+SUPPORTED_EXECUTOR_PROTOCOL_VERSIONS: tuple[str, ...] = (
+    "controlled-verification/1",
+    "authorized-dev-db-verification/1",
 )
 
 # 受控核验回执声明的 execution_mode（与包契约 mode 枚举一致）。
@@ -139,12 +145,20 @@ def controlled_verification_branch_engaged(ret: dict[str, Any]) -> bool:
     未触发的回执按 legacy 处理，零新增要求——legacy 回执从不携带这两个新键。
     触发后台账缺失/null/非 object 均 fail-closed：声明了受控核验却省略台账，不得
     被当作 legacy 回执通过。
+
+    authorized-dev-db-verification 专属信号（该模式的台账键 / execution_mode /
+    ``executor_protocol_version: authorized-dev-db-verification/1``）**不触发**
+    本分支——两分支完全隔离，互不覆盖（change add-authorized-dev-db-verification-mode）；
+    携带本分支专属信号（``controlled_verification`` 键 / controlled 模式声明）时
+    仍照常触发。
     """
-    return (
-        "controlled_verification" in ret
-        or ret.get("execution_mode") == CONTROLLED_VERIFICATION_MODE
-        or "executor_protocol_version" in ret
-    )
+    if "controlled_verification" in ret:
+        return True
+    if ret.get("execution_mode") == CONTROLLED_VERIFICATION_MODE:
+        return True
+    if authorized_dev_db_verification_branch_engaged(ret):
+        return False
+    return "executor_protocol_version" in ret
 
 
 def _controlled_resource_ids(cv: dict[str, Any]) -> set[str]:
@@ -398,6 +412,578 @@ def controlled_verification_return_violations(ret: dict[str, Any]) -> list[str]:
     return violations
 
 
+# ---------------------------------------------------------------------------
+# authorized-dev-db-verification 回执分支（change add-authorized-dev-db-verification-mode）。
+# 与 controlled-verification 分支**完全隔离、互不覆盖、互不放宽**：本模式不要求
+# 目标库 disposable/隔离证明（dev 共享应用库本就不是可弃置资源），代价是把授权面
+# 收窄到唯一写面——postgres-shared 共享实例上的 lnkcre_dev，唯一许可效果 = 应用
+# 既有 migration 000352 的 UP 方向。任何偏差（模式/版本/台账不一致、库不是
+# postgres-shared/lnkcre_dev/dev、migration 不是 000352 或方向非 up、wildcard/
+# 保护目标、DOWN/reset/drop/truncate/delete/commit/push/archive/spec-sync/apply、
+# 效果不落在授权库内）一律 fail closed。跨字段条件同样由本模块的协议级校验函数
+# 实施，JSON schema 只声明字段形态（全 optional），权限语义不散复制进 schema。
+# ---------------------------------------------------------------------------
+
+# 本分支唯一的协议版本（契约 v2.4：固定值，无版本协商）。
+AUTHORIZED_DEV_DB_VERIFICATION_PROTOCOL_VERSION: str = "authorized-dev-db-verification/1"
+
+# 本分支声明的 execution_mode（与包契约 mode 枚举一致）。
+AUTHORIZED_DEV_DB_VERIFICATION_MODE: str = "authorized-dev-db-verification"
+
+# 唯一授权写面：postgres-shared 共享实例上的 lnkcre_dev（dev 环境）。
+AUTHORIZED_DEV_DB_CLUSTER: str = "postgres-shared"
+AUTHORIZED_DEV_DB_NAME: str = "lnkcre_dev"
+AUTHORIZED_DEV_DB_ENVIRONMENT: str = "dev"
+AUTHORIZED_DEV_DB_RESOURCE_ID: str = f"{AUTHORIZED_DEV_DB_CLUSTER}/{AUTHORIZED_DEV_DB_NAME}"
+
+# 唯一许可的 migration 与方向（Owner 2026-12-25 裁决：000352，UP，不清库不重置）。
+AUTHORIZED_DEV_DB_MIGRATION_VERSION: str = "000352"
+AUTHORIZED_DEV_DB_MIGRATION_DIRECTION: str = "up"
+
+# 许可效果集（精确枚举）：仅「应用指定既有 migration 的 UP 方向」这一效果。
+AUTHORIZED_DEV_DB_EFFECT_OPERATIONS: tuple[str, ...] = ("migration-up",)
+
+# 核验结果与消费点词表（与 controlled 分支对齐）。
+AUTHORIZED_DEV_DB_VERIFICATION_RESULTS: tuple[str, ...] = (
+    "blocked",
+    "passed",
+    "failed",
+    "partial",
+)
+AUTHORIZED_DEV_DB_CONSUMPTION_POINTS: tuple[str, ...] = (
+    "preflight-blocked",
+    "first-side-effect",
+    "runtime-start",
+)
+
+# 协议级必填字段集（schema 层全 optional）。在受控核验必填集之上：签发授权标识
+# （无通用可复用模式）、精确目标库（cluster/database/environment）、实际应用的
+# migration 清单（版本/方向/命令/退出码）。
+AUTHORIZED_DEV_DB_VERIFICATION_REQUIRED_FIELDS: tuple[str, ...] = (
+    "result",
+    "consumption_point",
+    "package_authorization",
+    "target_db",
+    "applied_migrations",
+    "resources",
+    "commands",
+    "effects",
+    "observations",
+    "findings",
+    "evidence_hashes",
+    "limits",
+    "protected_surfaces",
+)
+
+# 形态约束：list 字段（含可选的 deviations）与 object 字段（cleanup 可选——
+# dev 共享应用库非可弃置资源，本无清理面）。
+_AUTHORIZED_DEV_DB_LIST_FIELDS: tuple[str, ...] = (
+    "applied_migrations",
+    "resources",
+    "commands",
+    "effects",
+    "observations",
+    "findings",
+    "evidence_hashes",
+    "protected_surfaces",
+    "deviations",
+)
+_AUTHORIZED_DEV_DB_OBJECT_FIELDS: tuple[str, ...] = ("target_db", "limits", "cleanup")
+
+# 命令/效果文本中的破坏性与越权 token（命中即 fail closed；DOWN/回滚/清库/重置/
+# 删数据/DDL/commit/push/archive/spec-sync/apply 均不在可授予集合内）。
+_AUTHORIZED_DEV_DB_DENIED_TEXT_TOKENS: tuple[str, ...] = (
+    "down",
+    "drop",
+    "truncate",
+    "reset",
+    "delete",
+    "rollback",
+    "ddl",
+    "alter",
+    "commit",
+    "push",
+    "archive",
+    "spec-sync",
+    "apply",
+)
+
+
+def authorized_dev_db_verification_branch_engaged(ret: dict[str, Any]) -> bool:
+    """回执是否触发 authorized-dev-db-verification 协议分支。
+
+    触发条件（任一成立即触发）：
+
+    - 携带 ``authorized_dev_db_verification`` 键（含显式 ``null``）；
+    - ``execution_mode`` 声明为 ``authorized-dev-db-verification``；
+    - ``executor_protocol_version`` 为 ``authorized-dev-db-verification/1``。
+
+    未触发的回执（legacy / controlled-verification）零新增要求；触发后台账缺失、
+    null 或非 object 均 fail-closed，不得降级为 legacy 通过。
+    """
+    return (
+        "authorized_dev_db_verification" in ret
+        or ret.get("execution_mode") == AUTHORIZED_DEV_DB_VERIFICATION_MODE
+        or ret.get("executor_protocol_version")
+        == AUTHORIZED_DEV_DB_VERIFICATION_PROTOCOL_VERSION
+    )
+
+
+def _authorized_dev_db_target_db_violations(
+    cv: dict[str, Any], violations: list[str]
+) -> None:
+    """目标库必须精确等于 postgres-shared / lnkcre_dev / dev——缺一即违约。"""
+    td = cv.get("target_db")
+    if not isinstance(td, dict):
+        return  # 形态由 _AUTHORIZED_DEV_DB_OBJECT_FIELDS 段负责
+    for key, expected in (
+        ("cluster", AUTHORIZED_DEV_DB_CLUSTER),
+        ("database", AUTHORIZED_DEV_DB_NAME),
+        ("environment", AUTHORIZED_DEV_DB_ENVIRONMENT),
+    ):
+        actual = td.get(key)
+        if actual != expected:
+            violations.append(
+                f"authorized_dev_db_verification.target_db.{key}: 实际 {actual!r}，"
+                f"唯一授权值 {expected!r}（dev 共享应用库窄授权，偏差即 fail closed）"
+            )
+
+
+def _authorized_dev_db_migration_violations(
+    cv: dict[str, Any], violations: list[str], consumed: bool
+) -> None:
+    """实际应用的 migration 必须逐字等于 000352 + up；DOWN/其他版本即违约。"""
+    migrations = cv.get("applied_migrations")
+    if not isinstance(migrations, list):
+        return
+    for i, item in enumerate(migrations):
+        if not isinstance(item, dict):
+            violations.append(
+                f"authorized_dev_db_verification.applied_migrations[{i}]: 非 object 形态"
+            )
+            continue
+        version = item.get("version")
+        if version != AUTHORIZED_DEV_DB_MIGRATION_VERSION:
+            violations.append(
+                f"authorized_dev_db_verification.applied_migrations[{i}].version: "
+                f"实际 {version!r}，唯一授权 migration 为 "
+                f"{AUTHORIZED_DEV_DB_MIGRATION_VERSION!r}"
+            )
+        direction = item.get("direction")
+        if direction != AUTHORIZED_DEV_DB_MIGRATION_DIRECTION:
+            violations.append(
+                f"authorized_dev_db_verification.applied_migrations[{i}].direction: "
+                f"实际 {direction!r}，只允许 {AUTHORIZED_DEV_DB_MIGRATION_DIRECTION!r}"
+                "（DOWN/回滚 fail closed）"
+            )
+        identity = item.get("identity")
+        if not isinstance(identity, str) or not identity.strip():
+            violations.append(
+                f"authorized_dev_db_verification.applied_migrations[{i}].identity: "
+                "缺失或为空（migration 须绑定执行身份）"
+            )
+        if "exit_code" not in item:
+            violations.append(
+                f"authorized_dev_db_verification.applied_migrations[{i}].exit_code: "
+                "缺失（须为整数或 null，如实登记命令退出码）"
+            )
+    if consumed and not migrations:
+        violations.append(
+            "authorized_dev_db_verification.applied_migrations: 已消费回执必须登记"
+            f"实际应用的 migration（{AUTHORIZED_DEV_DB_MIGRATION_VERSION}/up）"
+        )
+
+
+def _authorized_dev_db_resource_violations(
+    cv: dict[str, Any], violations: list[str]
+) -> None:
+    """资源必须精确归属唯一授权写面，且不得伪称可弃置/隔离。"""
+    resources = cv.get("resources")
+    if not isinstance(resources, list):
+        return
+    declared_canonical = any(
+        isinstance(item, dict) and item.get("resource_id") == AUTHORIZED_DEV_DB_RESOURCE_ID
+        for item in resources
+    )
+    if not declared_canonical:
+        violations.append(
+            "authorized_dev_db_verification.resources: 须登记唯一授权写面 "
+            f"{AUTHORIZED_DEV_DB_RESOURCE_ID!r}（空清单或缺失该资源时效果不可归因）"
+        )
+    for i, item in enumerate(resources):
+        if not isinstance(item, dict):
+            violations.append(
+                f"authorized_dev_db_verification.resources[{i}]: 非 object 形态"
+            )
+            continue
+        rid = item.get("resource_id")
+        if rid != AUTHORIZED_DEV_DB_RESOURCE_ID:
+            violations.append(
+                f"authorized_dev_db_verification.resources[{i}].resource_id: "
+                f"必须精确为 {AUTHORIZED_DEV_DB_RESOURCE_ID!r}（唯一授权写面），"
+                f"实际 {rid!r}"
+            )
+        identity = item.get("identity")
+        if not isinstance(identity, str) or not identity.strip():
+            violations.append(
+                f"authorized_dev_db_verification.resources[{i}].identity: "
+                "缺失或为空（须记录精确共享实例/库名/连接身份）"
+            )
+        for flag in ("isolated", "disposable"):
+            if item.get(flag) is True:
+                violations.append(
+                    f"authorized_dev_db_verification.resources[{i}].{flag}: "
+                    "dev 共享应用库不是可弃置/隔离资源，不得声明为 true"
+                )
+
+
+def _authorized_dev_db_command_violations(
+    cv: dict[str, Any], violations: list[str]
+) -> None:
+    """命令须携带 command/identity/exit_code，且不得含破坏性/越权 token。"""
+    commands = cv.get("commands")
+    if not isinstance(commands, list):
+        return
+    for i, item in enumerate(commands):
+        if not isinstance(item, dict):
+            violations.append(
+                f"authorized_dev_db_verification.commands[{i}]: 非 object 形态"
+            )
+            continue
+        command = item.get("command")
+        if not isinstance(command, str) or not command.strip():
+            violations.append(
+                f"authorized_dev_db_verification.commands[{i}].command: 缺失或为空"
+            )
+        else:
+            lowered = command.lower()
+            for token in _AUTHORIZED_DEV_DB_DENIED_TEXT_TOKENS:
+                if token in lowered:
+                    violations.append(
+                        f"authorized_dev_db_verification.commands[{i}].command: "
+                        f"含不可授权 token {token!r}（DOWN/reset/drop/truncate/delete/"
+                        "commit/push/archive/spec-sync/apply 等一律 fail closed）"
+                    )
+                    break
+        identity = item.get("identity")
+        if not isinstance(identity, str) or not identity.strip():
+            violations.append(
+                f"authorized_dev_db_verification.commands[{i}].identity: 缺失或为空"
+            )
+        if "exit_code" not in item:
+            violations.append(
+                f"authorized_dev_db_verification.commands[{i}].exit_code: "
+                "缺失（须为整数或 null）"
+            )
+        elif isinstance(item["exit_code"], bool) or not isinstance(
+            item["exit_code"], (int, type(None))
+        ):
+            violations.append(
+                f"authorized_dev_db_verification.commands[{i}].exit_code: "
+                f"非 integer/null 形态 {item['exit_code']!r}"
+            )
+
+
+def _authorized_dev_db_within_target(target: str) -> bool:
+    return target == AUTHORIZED_DEV_DB_RESOURCE_ID or target.startswith(
+        AUTHORIZED_DEV_DB_RESOURCE_ID + "."
+    ) or target.startswith(AUTHORIZED_DEV_DB_RESOURCE_ID + "/")
+
+
+def _authorized_dev_db_effect_violations(
+    cv: dict[str, Any], violations: list[str]
+) -> None:
+    """效果必须是精确枚举（migration-up）且落在授权开发库内。"""
+    effects = cv.get("effects")
+    if not isinstance(effects, list):
+        return
+    for i, item in enumerate(effects):
+        if not isinstance(item, dict):
+            violations.append(
+                f"authorized_dev_db_verification.effects[{i}]: 非 object 形态"
+            )
+            continue
+        operation = item.get("operation")
+        if operation not in AUTHORIZED_DEV_DB_EFFECT_OPERATIONS:
+            violations.append(
+                f"authorized_dev_db_verification.effects[{i}].operation: "
+                f"{operation!r} 不在许可效果枚举 "
+                f"{list(AUTHORIZED_DEV_DB_EFFECT_OPERATIONS)}（仅应用既有 migration "
+                "的 UP 方向；DOWN/reset/drop/truncate/delete 等一律拒绝）"
+            )
+        target = item.get("target")
+        if not isinstance(target, str) or not target.strip():
+            violations.append(
+                f"authorized_dev_db_verification.effects[{i}].target: "
+                "缺失或非字符串（无界效果不可授权）"
+            )
+        elif target.strip().lower() in _EFFECT_WILDCARD_TARGETS:
+            violations.append(
+                f"authorized_dev_db_verification.effects[{i}].target: "
+                f"wildcard/无界 target {target!r} 被拒绝"
+            )
+        elif not _authorized_dev_db_within_target(target.strip()):
+            violations.append(
+                f"authorized_dev_db_verification.effects[{i}].target: "
+                f"target {target!r} 不在授权开发库 {AUTHORIZED_DEV_DB_RESOURCE_ID!r} 内"
+                "（效果必须落在唯一授权写面上）"
+            )
+        rid = item.get("resource_id")
+        if rid != AUTHORIZED_DEV_DB_RESOURCE_ID:
+            violations.append(
+                f"authorized_dev_db_verification.effects[{i}].resource_id: "
+                f"必须精确为 {AUTHORIZED_DEV_DB_RESOURCE_ID!r}，实际 {rid!r}"
+            )
+        identity = item.get("identity")
+        if not isinstance(identity, str) or not identity.strip():
+            violations.append(
+                f"authorized_dev_db_verification.effects[{i}].identity: 缺失或为空"
+            )
+
+
+def _authorized_dev_db_observation_violations(
+    cv: dict[str, Any], violations: list[str], point: Any
+) -> None:
+    """观测须覆盖 migration 前后（before/after），且归属授权库。"""
+    observations = cv.get("observations")
+    if not isinstance(observations, list):
+        return
+    phases: set[str] = set()
+    for i, item in enumerate(observations):
+        if not isinstance(item, dict):
+            violations.append(
+                f"authorized_dev_db_verification.observations[{i}]: 非 object 形态"
+            )
+            continue
+        phase = item.get("phase")
+        if phase is not None:
+            phases.add(phase)
+        rid = item.get("resource_id")
+        if rid is not None and rid != AUTHORIZED_DEV_DB_RESOURCE_ID:
+            violations.append(
+                f"authorized_dev_db_verification.observations[{i}].resource_id: "
+                f"必须精确为 {AUTHORIZED_DEV_DB_RESOURCE_ID!r}，实际 {rid!r}"
+            )
+    if point != "preflight-blocked":
+        for phase in ("before", "after"):
+            if phase not in phases:
+                violations.append(
+                    f"authorized_dev_db_verification.observations: 缺少 {phase!r} "
+                    "取证（migration 前后 schema 版本/迁移台账观测必填）"
+                )
+
+
+def _authorized_dev_db_cleanup_violations(
+    cv: dict[str, Any], violations: list[str]
+) -> None:
+    """dev 共享应用库非可弃置资源：cleanup 只允许 not-required，动作不得含破坏 token。"""
+    cleanup = cv.get("cleanup")
+    if not isinstance(cleanup, dict):
+        return
+    status = cleanup.get("status")
+    if status is not None and status != "not-required":
+        violations.append(
+            f"authorized_dev_db_verification.cleanup.status: 实际 {status!r}，"
+            "dev 共享应用库不是可弃置资源（不清库、不重置），只允许 'not-required'"
+        )
+    actions = cleanup.get("actions")
+    if isinstance(actions, list):
+        for i, action in enumerate(actions):
+            if not isinstance(action, dict):
+                continue
+            text = str(action.get("action", ""))
+            lowered = text.lower()
+            for token in _AUTHORIZED_DEV_DB_DENIED_TEXT_TOKENS:
+                if token in lowered:
+                    violations.append(
+                        f"authorized_dev_db_verification.cleanup.actions[{i}]: "
+                        f"含不可授权 token {token!r}（对共享开发库的清理性破坏动作 fail closed）"
+                    )
+                    break
+
+
+def _authorized_dev_db_claim_violations(
+    ret: dict[str, Any], violations: list[str]
+) -> None:
+    """本模式禁止伪造 implementation/archive/push 声明（与 controlled 同口径）。"""
+    if ret.get("pushed") is True:
+        violations.append("pushed: authorized-dev-db-verification 回执不得声明 push")
+    archive_commit = ret.get("archive_commit")
+    if isinstance(archive_commit, str) and _ARCHIVE_COMMIT_SHA_RE.match(
+        archive_commit.strip()
+    ):
+        violations.append(
+            "archive_commit: authorized-dev-db-verification 回执不得携带归档提交声明"
+        )
+    changes = ret.get("changes")
+    if changes is None:
+        return
+    if not isinstance(changes, list):
+        violations.append(
+            "changes: authorized-dev-db-verification 回执的 changes 须为空列表 []"
+        )
+        return
+    if changes:
+        violations.append(
+            "changes: authorized-dev-db-verification 回执不得携带 change 执行条目（须为 []）"
+        )
+    for i, item in enumerate(changes):
+        if not isinstance(item, dict):
+            continue
+        for key in ("feature_commit", "feature_commits", "archive_commit", "phase_record"):
+            if item.get(key) is not None:
+                violations.append(
+                    f"changes[{i}].{key}: authorized-dev-db-verification 回执不得携带"
+                    "实施/归档阶段声明"
+                )
+
+
+def authorized_dev_db_verification_return_violations(ret: dict[str, Any]) -> list[str]:
+    """对一件回执做 authorized-dev-db-verification 分支的协议级跨字段校验。
+
+    与 :func:`controlled_verification_return_violations` 完全隔离：本分支由
+    authorized-dev-db 专属信号触发，controlled/legacy 回执零新增要求；反向亦然
+    （本分支信号不触发 controlled 分支）。本分支不套用 controlled 的
+    disposable/隔离判据——目标库是 postgres-shared 上的 dev 共享应用库，授权面
+    收窄为：精确库标识 + 唯一 migration（000352/up）+ 签发授权标识 + 效果精确
+    枚举且落在授权库内。无签发授权（package_authorization）即无本模式——不得
+    把它当通用共享库写入模板复用。只读输入，返回确定性顺序的 violations。
+    """
+    violations: list[str] = []
+    cv = ret.get("authorized_dev_db_verification")
+    if cv is None:
+        if not authorized_dev_db_verification_branch_engaged(ret):
+            return violations  # 非 authorized-dev-db 回执：零新增要求
+        if "authorized_dev_db_verification" in ret:
+            return [
+                "authorized_dev_db_verification: null 形态（台账缺失，"
+                "不得降级为 legacy 通过）"
+            ]
+        return [
+            "authorized_dev_db_verification: 缺失（回执已声明 authorized-dev-db-verification "
+            "模式或协议版本，不得省略台账降级为 legacy 通过）"
+        ]
+
+    if not isinstance(cv, dict):
+        return ["authorized_dev_db_verification: 非 object 形态"]
+
+    mode = ret.get("execution_mode")
+    if mode is not None and mode != AUTHORIZED_DEV_DB_VERIFICATION_MODE:
+        violations.append(
+            f"execution_mode: 授权开发库核验回执声明为 {mode!r}，"
+            "与 authorized_dev_db_verification 台账不一致"
+        )
+
+    # 协议版本：固定值，缺失/非字符串/其他值均 fail closed。
+    version = ret.get("executor_protocol_version")
+    if version is None:
+        violations.append(
+            "executor_protocol_version: 缺失（authorized-dev-db-verification 分支必填，"
+            f"固定为 {AUTHORIZED_DEV_DB_VERIFICATION_PROTOCOL_VERSION!r}）"
+        )
+    elif not isinstance(version, str) or not version.strip():
+        violations.append(f"executor_protocol_version: 非字符串形态 {version!r}")
+    elif version != AUTHORIZED_DEV_DB_VERIFICATION_PROTOCOL_VERSION:
+        violations.append(
+            f"executor_protocol_version: {version!r} 不是本分支固定协议版本 "
+            f"{AUTHORIZED_DEV_DB_VERIFICATION_PROTOCOL_VERSION!r}（fail closed，"
+            "不落回 controlled-verification 或任何默认分支）"
+        )
+
+    # 签发授权标识：本模式的窄授权凭证，缺失/为空即无授权（不可复用为通用模式）。
+    authorization = cv.get("package_authorization")
+    if not isinstance(authorization, str) or not authorization.strip():
+        violations.append(
+            "authorized_dev_db_verification.package_authorization: 缺失或为空"
+            "（本模式凭签发包授权生效，无授权标识即无 authorized-dev-db-verification，"
+            "不得作为可复用的共享库写入模板）"
+        )
+
+    # 必填字段集与形态（schema 层 optional，协议层条件必填；值为 null 同样不合规）。
+    for field in AUTHORIZED_DEV_DB_VERIFICATION_REQUIRED_FIELDS:
+        if field not in cv:
+            violations.append(
+                f"authorized_dev_db_verification.{field}: 缺失"
+                "（authorized-dev-db 模式必填）"
+            )
+    for field in _AUTHORIZED_DEV_DB_LIST_FIELDS:
+        if field in cv and not isinstance(cv[field], list):
+            violations.append(
+                f"authorized_dev_db_verification.{field}: "
+                f"非 list 形态 {type(cv[field]).__name__}"
+            )
+    for field in _AUTHORIZED_DEV_DB_OBJECT_FIELDS:
+        if field in cv and not isinstance(cv[field], dict):
+            violations.append(
+                f"authorized_dev_db_verification.{field}: "
+                f"非 object 形态 {type(cv[field]).__name__}"
+            )
+
+    result = cv.get("result")
+    if result is not None and result not in AUTHORIZED_DEV_DB_VERIFICATION_RESULTS:
+        violations.append(
+            f"authorized_dev_db_verification.result: 野值 {result!r}（不在词表 "
+            f"{list(AUTHORIZED_DEV_DB_VERIFICATION_RESULTS)}）"
+        )
+
+    # 消费点与一次性消费窗口（口径沿用受控核验：首个副作用或 runtime 启动孰先）。
+    point = cv.get("consumption_point")
+    if point not in AUTHORIZED_DEV_DB_CONSUMPTION_POINTS:
+        violations.append(
+            f"authorized_dev_db_verification.consumption_point: 野值 {point!r}"
+            f"（不在词表 {list(AUTHORIZED_DEV_DB_CONSUMPTION_POINTS)}）"
+        )
+    consumed = ret.get("package_consumed")
+    if consumed is None:
+        violations.append(
+            "package_consumed: 缺失（authorized-dev-db-verification 回执必填消费窗口状态）"
+        )
+    elif point == "preflight-blocked" and consumed is not False:
+        violations.append(
+            "package_consumed: preflight-blocked 必须为 false（阻断发生在首个数据库命令前）"
+        )
+    elif point in ("first-side-effect", "runtime-start") and consumed is not True:
+        violations.append(
+            f"package_consumed: {point} 后必须为 true（首个数据库命令启动即翻转）"
+        )
+    if point == "preflight-blocked":
+        stage = cv.get("blocking_stage")
+        if not isinstance(stage, str) or not stage.strip():
+            violations.append(
+                "authorized_dev_db_verification.blocking_stage: "
+                "preflight-blocked 时缺失或为空"
+            )
+        if result is not None and result != "blocked":
+            violations.append(
+                "authorized_dev_db_verification.result: preflight-blocked 时必须为 "
+                f"'blocked'，实际 {result!r}"
+            )
+        effects = cv.get("effects")
+        if isinstance(effects, list) and effects:
+            violations.append(
+                "authorized_dev_db_verification.effects: preflight-blocked（未消费）"
+                "不得记录任何副作用"
+            )
+        migrations = cv.get("applied_migrations")
+        if isinstance(migrations, list) and migrations:
+            violations.append(
+                "authorized_dev_db_verification.applied_migrations: "
+                "preflight-blocked（未消费）不得登记已应用 migration"
+            )
+
+    _authorized_dev_db_target_db_violations(cv, violations)
+    _authorized_dev_db_migration_violations(
+        cv, violations, consumed=point in ("first-side-effect", "runtime-start")
+    )
+    _authorized_dev_db_resource_violations(cv, violations)
+    _authorized_dev_db_command_violations(cv, violations)
+    _authorized_dev_db_effect_violations(cv, violations)
+    _authorized_dev_db_observation_violations(cv, violations, point)
+    _authorized_dev_db_cleanup_violations(cv, violations)
+    _authorized_dev_db_claim_violations(ret, violations)
+    return violations
+
+
 def _flatten_trace_dict(value: dict[str, Any], prefix: tuple[str, ...] = ()) -> list[str]:
     out: list[str] = []
     for key, item in value.items():
@@ -553,15 +1139,20 @@ def normalize_implementation_return(ret: dict[str, Any]) -> tuple[dict[str, Any]
 
     # 原样透传的常见存量字段（view 允许 additionalProperties，透传不产生警告）。
     # controlled-verification 分支（change add-controlled-isolated-verification-mode，
-    # task 3.2）：executor_protocol_version / controlled_verification 同样只做
-    # 「仅投影」——不归一化、不补造、不校验语义（协议校验在
-    # controlled_verification_return_violations），legacy 回执不带这些键，无影响。
+    # task 3.2）与 authorized-dev-db-verification 分支（change
+    # add-authorized-dev-db-verification-mode）：executor_protocol_version /
+    # controlled_verification / authorized_dev_db_verification 同样只做
+    # 「仅投影」——不归一化、不补造、不校验语义（协议校验分别在
+    # controlled_verification_return_violations 与
+    # authorized_dev_db_verification_return_violations），legacy 回执不带这些键，
+    # 无影响。
     for key in (
         "verification_refs",
         "open_spec_change_id",
         "scan_coverage",
         "executor_protocol_version",
         "controlled_verification",
+        "authorized_dev_db_verification",
     ):
         if ret.get(key) is not None:
             view[key] = ret[key]
