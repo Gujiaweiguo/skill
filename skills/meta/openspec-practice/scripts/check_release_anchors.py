@@ -29,8 +29,11 @@ def cells(line):
     return [cell.strip() for cell in line.strip()[1:-1].split("|")]
 
 
-def verify(docs, target, release, package_rel, reservation_rel=None):
-    roots = [canonical(value) for value in (docs, target)]
+def verify(docs, target, release, package_rel, reservation_rel=None, skill_root=None):
+    declared_roots = [docs, target] + ([skill_root] if skill_root else [])
+    roots = [canonical(value) for value in declared_roots]
+    if len(set(roots)) != len(roots):
+        raise ValueError("docs、target 与 skill roots 必须互不相同")
     for root in roots:
         if git(root, "rev-parse", "--show-toplevel").decode().rstrip("\n") != str(root):
             raise ValueError(f"不是仓库根目录 {root}")
@@ -123,10 +126,14 @@ def main():
     parser.add_argument("release_commit")
     parser.add_argument("package_rel")
     parser.add_argument("reservation_rel", nargs="?")
+    parser.add_argument(
+        "--skill-root",
+        help="optional explicit skill repository root for executor protocol anchors",
+    )
     args = parser.parse_args()
     try:
         count = verify(args.docs_root, args.target_root, args.release_commit, args.package_rel,
-                       args.reservation_rel)
+                       args.reservation_rel, args.skill_root)
     except (OSError, ValueError, RuntimeError) as exc:
         print(f"签发输入锚检查失败: {exc}", file=sys.stderr)
         return 1

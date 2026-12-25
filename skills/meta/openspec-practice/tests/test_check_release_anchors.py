@@ -77,3 +77,54 @@ def test_signed_package(tmp_path, case, message):
                             capture_output=True, text=True)
     assert result.returncode == (0 if case in {"valid", "valid-reservation"} else 1), result.stderr
     assert message in result.stdout + result.stderr
+
+
+def test_explicit_skill_root_anchor_is_verified(tmp_path):
+    docs, target, skill = [tmp_path / name for name in ("docs root", "target root", "skill root")]
+    for repo in (docs, target, skill):
+        repo.mkdir()
+        git(repo, "init", "-q")
+    payload = b"skill executor protocol bytes\n"
+    (skill / "executor.md").write_bytes(payload)
+    skill_commit = commit(skill)
+    package = docs / PACKAGE
+    package.parent.mkdir(parents=True)
+    digest = hashlib.sha256(payload).hexdigest()
+    package.write_text(
+        "# Fixture\n\n| 输入绝对路径 | 提交 | SHA-256 | 用途 |\n|---|---|---|---|\n"
+        f"| `{skill / 'executor.md'}` | `{skill_commit}` | `{digest}` | executor |\n"
+    )
+    release = commit(docs)
+    result = subprocess.run(
+        [sys.executable, str(SCRIPT), str(docs), str(target), release, PACKAGE,
+         "--skill-root", str(skill)],
+        capture_output=True,
+        text=True,
+    )
+    assert result.returncode == 0, result.stderr
+    assert "通过: 1 行" in result.stdout
+
+
+def test_skill_anchor_requires_explicit_skill_root(tmp_path):
+    docs, target, skill = [tmp_path / name for name in ("docs root", "target root", "skill root")]
+    for repo in (docs, target, skill):
+        repo.mkdir()
+        git(repo, "init", "-q")
+    payload = b"skill executor protocol bytes\n"
+    (skill / "executor.md").write_bytes(payload)
+    skill_commit = commit(skill)
+    package = docs / PACKAGE
+    package.parent.mkdir(parents=True)
+    digest = hashlib.sha256(payload).hexdigest()
+    package.write_text(
+        "# Fixture\n\n| 输入绝对路径 | 提交 | SHA-256 | 用途 |\n|---|---|---|---|\n"
+        f"| `{skill / 'executor.md'}` | `{skill_commit}` | `{digest}` | executor |\n"
+    )
+    release = commit(docs)
+    result = subprocess.run(
+        [sys.executable, str(SCRIPT), str(docs), str(target), release, PACKAGE],
+        capture_output=True,
+        text=True,
+    )
+    assert result.returncode == 1
+    assert "声明仓库内可读文件" in result.stderr
