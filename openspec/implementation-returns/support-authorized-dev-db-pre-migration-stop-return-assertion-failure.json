@@ -1,0 +1,562 @@
+{
+  "schema_version": "1.0",
+  "return_id": "support-authorized-dev-db-pre-migration-stop-return-assertion-failure",
+  "product_id": "lnkcre",
+  "origin_flow": "implementation-package-execution",
+  "target_repo": "/opt/code/skill",
+  "open_spec_change_id": "support-authorized-dev-db-pre-migration-stop-return",
+  "source_revision": "85036feecc2d5ca1d1e7f7398faa7420545f11d3",
+  "head_revision": "85036feecc2d5ca1d1e7f7398faa7420545f11d3",
+  "execution_mode": "plan-and-apply",
+  "review_status": "pending",
+  "pushed": false,
+  "commits_made_by_this_execution": 0,
+  "prior_receipt": {
+    "path": "/opt/code/skill/openspec/implementation-returns/skill-authorized-dev-db-pre-migration-stop-return.json",
+    "sha256": "50b96e3156b1028d8acf6fccb1547aecfecfb589f42eeea624016e605602f2f8"
+  },
+  "evidence_directory": "/opt/code/logs/skill-authorized-dev-db-pre-migration-stop-return/assertion-failure",
+  "changes": [
+    {
+      "change_id": "support-authorized-dev-db-pre-migration-stop-return",
+      "status": "done",
+      "gates": {
+        "openspec-before.txt": {
+          "command": "openspec validate support-authorized-dev-db-pre-migration-stop-return --strict",
+          "exit_code": 0
+        },
+        "openspec-after.txt": {
+          "command": "openspec validate support-authorized-dev-db-pre-migration-stop-return --strict",
+          "exit_code": 0
+        },
+        "focused-returns.txt": {
+          "command": "cd /opt/code/skill/skills/business/product-prd-generator && uv run --no-sync python -m pytest tests/test_authorized_dev_db_verification_return_contracts.py tests/test_controlled_verification_return_contracts.py tests/test_product_governance_contracts.py -q -p no:cacheprovider",
+          "exit_code": 0
+        },
+        "focused-protocol.txt": {
+          "command": "cd /opt/code/skill/skills/meta/openspec-practice && uv run --no-sync python -m pytest tests/test_execution_protocol_contract.py -q -p no:cacheprovider",
+          "exit_code": 0
+        },
+        "git-diff-check.txt": {
+          "command": "git diff --check",
+          "exit_code": 0
+        },
+        "offline-cli.txt": {
+          "command": "python3 /opt/code/logs/skill-authorized-dev-db-pre-migration-stop-return/assertion-failure/run-cases.py",
+          "exit_code": 0
+        }
+      }
+    }
+  ],
+  "findings": [
+    "commands[].exit_code preserves the client exit. A zero-exit assertion failure requires verification_result=failed, a nonblank failure_reason, and a valid evidence hash entry on the same unit.",
+    "The offline version query exited 0 and observed 000350 against precondition 000351. The receipt passed strict validation with no migration started.",
+    "All 32 prior strict CLI verdicts were preserved."
+  ],
+  "file_hashes": [
+    {
+      "path": "skills/business/product-prd-generator/references/product-governance/implementation-return.schema.json",
+      "before_sha256": "c1ec15da9226946a3f76b239634c9c3b136c0e39e52e2e6e58fe83b108a9a141",
+      "after_sha256": "ab179af5fd3fa1ddc980fcaa40d7125c8c471388eecf9e80887f2f0023c62d91",
+      "changed_this_round": true,
+      "increment_diff": "diffs/implementation-return.schema.json.diff"
+    },
+    {
+      "path": "skills/business/product-prd-generator/product_prd_generator/implementation_return_compat.py",
+      "before_sha256": "d9f6b47822887e81c5e3a71af877ca4a5f889dffa276105aac4530a8323b818b",
+      "after_sha256": "d6df2b9b17c8a7bd22f7d50e3dd80439bb133f52baaa7ab03d39dc8a2963d4d7",
+      "changed_this_round": true,
+      "increment_diff": "diffs/implementation_return_compat.py.diff"
+    },
+    {
+      "path": "skills/business/product-prd-generator/tests/test_authorized_dev_db_verification_return_contracts.py",
+      "before_sha256": "70200be7d0a5ef86d156b4d0661c19c8e1e7b740ec2e40bbdd8c315280dc8ba4",
+      "after_sha256": "9e6ba0e82c3368003dea12c8c971ac1e8eb29a95d4bfaa00c1c787a4dfb3b769",
+      "changed_this_round": true,
+      "increment_diff": "diffs/test_authorized_dev_db_verification_return_contracts.py.diff"
+    },
+    {
+      "path": "skills/meta/openspec-practice/references/implementation-package.md",
+      "before_sha256": "df3942cf04026a2b629fc979b0a47a619090776e0cfb13cf97080d24f43a34a5",
+      "after_sha256": "e6903007164b2b53d163e71779e1d1af0a41f4804b9c761819fa56ea56cc373c",
+      "changed_this_round": true,
+      "increment_diff": "diffs/implementation-package.md.diff"
+    },
+    {
+      "path": "skills/meta/implementation-package-execution/references/execution-protocol.md",
+      "before_sha256": "0f01c091d28824e52eb10dea4f308333366e9fcd63f34328913583dd2db657dc",
+      "after_sha256": "3261d3ff3acb3949fc2150a181637af2d0078073de64a074dd91678db901a88d",
+      "changed_this_round": true,
+      "increment_diff": "diffs/execution-protocol.md.diff"
+    },
+    {
+      "path": "skills/meta/openspec-practice/tests/test_execution_protocol_contract.py",
+      "before_sha256": "cd90bc11e689270ada697d4464aa52d42f43552436d94ff9899c46f31de7bf65",
+      "after_sha256": "cd90bc11e689270ada697d4464aa52d42f43552436d94ff9899c46f31de7bf65",
+      "changed_this_round": false
+    },
+    {
+      "path": "skills/meta/implementation-package-execution/SKILL.md",
+      "before_sha256": "0ed543564065e353f2fe03d95348e01d99b8286186eeaa5df5269643432f7a14",
+      "after_sha256": "0ed543564065e353f2fe03d95348e01d99b8286186eeaa5df5269643432f7a14",
+      "changed_this_round": false
+    },
+    {
+      "path": "skills/business/product-prd-generator/product_prd_generator/implementation_return_report.py",
+      "before_sha256": "df46a3e87d090044c35cb407b96e551f82d9fc2c554623d96b90e00818bd4b64",
+      "after_sha256": "df46a3e87d090044c35cb407b96e551f82d9fc2c554623d96b90e00818bd4b64",
+      "changed_this_round": false
+    },
+    {
+      "path": "openspec/specs/implementation-package-lifecycle/spec.md",
+      "before_sha256": "6d25e308d8435c42a43cd02d4b996b9dadddf47de1a56375179a2a5e8208c2bd",
+      "after_sha256": "6d25e308d8435c42a43cd02d4b996b9dadddf47de1a56375179a2a5e8208c2bd",
+      "changed_this_round": false
+    },
+    {
+      "path": "openspec/implementation-returns/skill-authorized-dev-db-sql-fail-closed-20261225.json",
+      "before_sha256": "38106746169f53afe7b398f788714fba635191ed85c5933ecc556d55a84d56b0",
+      "after_sha256": "38106746169f53afe7b398f788714fba635191ed85c5933ecc556d55a84d56b0",
+      "changed_this_round": false
+    },
+    {
+      "path": "openspec/changes/support-authorized-dev-db-pre-migration-stop-return/.openspec.yaml",
+      "before_sha256": "afbefe343039e0e79acc7bf7e923d373466247f2302d825aa7cb678dfa8bad12",
+      "after_sha256": "afbefe343039e0e79acc7bf7e923d373466247f2302d825aa7cb678dfa8bad12",
+      "changed_this_round": false
+    },
+    {
+      "path": "openspec/changes/support-authorized-dev-db-pre-migration-stop-return/design.md",
+      "before_sha256": "9a01c27a430f5d782c5a7ef7dff84bf09209c2a8c0fff1f927153c09b55e7ca6",
+      "after_sha256": "df346566b09d15513790098020b6158642cbcbcf51358401508059e41847cf99",
+      "changed_this_round": true,
+      "increment_diff": "diffs/design.md.diff"
+    },
+    {
+      "path": "openspec/changes/support-authorized-dev-db-pre-migration-stop-return/proposal.md",
+      "before_sha256": "84b1fea64dfb985668bed372388666d0a44af933c8691012870b7cf44b7500a3",
+      "after_sha256": "ef1e3b2343f1002c6c72d7fc79c9e0a7e6cfc3ae52ef766530b52c830e0a8b51",
+      "changed_this_round": true,
+      "increment_diff": "diffs/proposal.md.diff"
+    },
+    {
+      "path": "openspec/changes/support-authorized-dev-db-pre-migration-stop-return/specs/implementation-package-lifecycle/spec.md",
+      "before_sha256": "aaf4fc8e7ac0f717b2a526e5dde847e56340b6243ebd45eae694bc09077fa098",
+      "after_sha256": "2389f65b069e0557405fd218e54fb46682293a35c87c25d2f715e4bf002efe89",
+      "changed_this_round": true,
+      "increment_diff": "diffs/spec.md.diff"
+    },
+    {
+      "path": "openspec/changes/support-authorized-dev-db-pre-migration-stop-return/tasks.md",
+      "before_sha256": "755f40085abb8a473073511386e2494b72d5e691c644e0dbc2561a422f07ba24",
+      "after_sha256": "d4ac0419800b482a2db873c80b72158cf4d4d5503f3465be1cc470936aa7b849",
+      "changed_this_round": true,
+      "increment_diff": "diffs/tasks.md.diff"
+    },
+    {
+      "path": "openspec/implementation-returns/skill-authorized-dev-db-pre-migration-stop-return.json",
+      "before_sha256": "50b96e3156b1028d8acf6fccb1547aecfecfb589f42eeea624016e605602f2f8",
+      "after_sha256": "50b96e3156b1028d8acf6fccb1547aecfecfb589f42eeea624016e605602f2f8",
+      "changed_this_round": false
+    }
+  ],
+  "verification_refs": [
+    "/opt/code/logs/skill-authorized-dev-db-pre-migration-stop-return/assertion-failure/README.md",
+    "/opt/code/logs/skill-authorized-dev-db-pre-migration-stop-return/assertion-failure/preflight.json",
+    "/opt/code/logs/skill-authorized-dev-db-pre-migration-stop-return/assertion-failure/openspec-before.txt",
+    "/opt/code/logs/skill-authorized-dev-db-pre-migration-stop-return/assertion-failure/openspec-after.txt",
+    "/opt/code/logs/skill-authorized-dev-db-pre-migration-stop-return/assertion-failure/focused-returns.txt",
+    "/opt/code/logs/skill-authorized-dev-db-pre-migration-stop-return/assertion-failure/focused-protocol.txt",
+    "/opt/code/logs/skill-authorized-dev-db-pre-migration-stop-return/assertion-failure/git-diff-check.txt",
+    "/opt/code/logs/skill-authorized-dev-db-pre-migration-stop-return/assertion-failure/offline-cli.txt",
+    "/opt/code/logs/skill-authorized-dev-db-pre-migration-stop-return/assertion-failure/matrix.tsv",
+    "/opt/code/logs/skill-authorized-dev-db-pre-migration-stop-return/assertion-failure/cli-commands.txt"
+  ],
+  "acceptance_cases": [
+    {
+      "group": "new",
+      "id": "version-mismatch",
+      "expected_exit": 0,
+      "actual_exit": 0,
+      "report": "new/version-mismatch.report.json",
+      "input": "new/version-mismatch.json"
+    },
+    {
+      "group": "new",
+      "id": "missing-result",
+      "expected_exit": 1,
+      "actual_exit": 1,
+      "report": "new/missing-result.report.json",
+      "input": "new/missing-result.json"
+    },
+    {
+      "group": "new",
+      "id": "missing-reason",
+      "expected_exit": 1,
+      "actual_exit": 1,
+      "report": "new/missing-reason.report.json",
+      "input": "new/missing-reason.json"
+    },
+    {
+      "group": "new",
+      "id": "blank-reason",
+      "expected_exit": 1,
+      "actual_exit": 1,
+      "report": "new/blank-reason.report.json",
+      "input": "new/blank-reason.json"
+    },
+    {
+      "group": "new",
+      "id": "missing-evidence",
+      "expected_exit": 1,
+      "actual_exit": 1,
+      "report": "new/missing-evidence.report.json",
+      "input": "new/missing-evidence.json"
+    },
+    {
+      "group": "new",
+      "id": "wrong-unit",
+      "expected_exit": 1,
+      "actual_exit": 1,
+      "report": "new/wrong-unit.report.json",
+      "input": "new/wrong-unit.json"
+    },
+    {
+      "group": "new",
+      "id": "migration-started",
+      "expected_exit": 1,
+      "actual_exit": 1,
+      "report": "new/migration-started.report.json",
+      "input": "new/migration-started.json"
+    },
+    {
+      "group": "previous",
+      "id": "A0-original-gap",
+      "expected_exit": 1,
+      "actual_exit": 1,
+      "report": "previous/A0-original-gap.report.json",
+      "input": "../samples/A0-original-gap.json"
+    },
+    {
+      "group": "previous",
+      "id": "A1-gap-plus-first-db-command-stop-stage",
+      "expected_exit": 0,
+      "actual_exit": 0,
+      "report": "previous/A1-gap-plus-first-db-command-stop-stage.report.json",
+      "input": "../samples/A1-gap-plus-first-db-command-stop-stage.json"
+    },
+    {
+      "group": "previous",
+      "id": "A1b-stop-branch-empty-observations",
+      "expected_exit": 0,
+      "actual_exit": 0,
+      "report": "previous/A1b-stop-branch-empty-observations.report.json",
+      "input": "../samples/A1b-stop-branch-empty-observations.json"
+    },
+    {
+      "group": "previous",
+      "id": "C01-preflight-blocked-unconsumed",
+      "expected_exit": 0,
+      "actual_exit": 0,
+      "report": "previous/C01-preflight-blocked-unconsumed.report.json",
+      "input": "../samples/C01-preflight-blocked-unconsumed.json"
+    },
+    {
+      "group": "previous",
+      "id": "C02-caseB-control",
+      "expected_exit": 0,
+      "actual_exit": 0,
+      "report": "previous/C02-caseB-control.report.json",
+      "input": "../samples/C02-caseB-control.json"
+    },
+    {
+      "group": "previous",
+      "id": "C03-legacy-consumed-passed-first-side-effect",
+      "expected_exit": 0,
+      "actual_exit": 0,
+      "report": "previous/C03-legacy-consumed-passed-first-side-effect.report.json",
+      "input": "../samples/C03-legacy-consumed-passed-first-side-effect.json"
+    },
+    {
+      "group": "previous",
+      "id": "C04-consumed-passed-first-db-command",
+      "expected_exit": 0,
+      "actual_exit": 0,
+      "report": "previous/C04-consumed-passed-first-db-command.report.json",
+      "input": "../samples/C04-consumed-passed-first-db-command.json"
+    },
+    {
+      "group": "previous",
+      "id": "N01-package-consumed-false",
+      "expected_exit": 1,
+      "actual_exit": 1,
+      "report": "previous/N01-package-consumed-false.report.json",
+      "input": "../samples/N01-package-consumed-false.json"
+    },
+    {
+      "group": "previous",
+      "id": "N02-result-passed",
+      "expected_exit": 1,
+      "actual_exit": 1,
+      "report": "previous/N02-result-passed.report.json",
+      "input": "../samples/N02-result-passed.json"
+    },
+    {
+      "group": "previous",
+      "id": "N02b-result-partial",
+      "expected_exit": 1,
+      "actual_exit": 1,
+      "report": "previous/N02b-result-partial.report.json",
+      "input": "../samples/N02b-result-partial.json"
+    },
+    {
+      "group": "previous",
+      "id": "N03-stop-stage-removed",
+      "expected_exit": 1,
+      "actual_exit": 1,
+      "report": "previous/N03-stop-stage-removed.report.json",
+      "input": "../samples/N03-stop-stage-removed.json"
+    },
+    {
+      "group": "previous",
+      "id": "N03b-stop-stage-migration",
+      "expected_exit": 1,
+      "actual_exit": 1,
+      "report": "previous/N03b-stop-stage-migration.report.json",
+      "input": "../samples/N03b-stop-stage-migration.json"
+    },
+    {
+      "group": "previous",
+      "id": "N04-stop-stage-after-observation",
+      "expected_exit": 1,
+      "actual_exit": 1,
+      "report": "previous/N04-stop-stage-after-observation.report.json",
+      "input": "../samples/N04-stop-stage-after-observation.json"
+    },
+    {
+      "group": "previous",
+      "id": "N05-applied-migrations-non-empty",
+      "expected_exit": 1,
+      "actual_exit": 1,
+      "report": "previous/N05-applied-migrations-non-empty.report.json",
+      "input": "../samples/N05-applied-migrations-non-empty.json"
+    },
+    {
+      "group": "previous",
+      "id": "N06-effects-non-empty",
+      "expected_exit": 1,
+      "actual_exit": 1,
+      "report": "previous/N06-effects-non-empty.report.json",
+      "input": "../samples/N06-effects-non-empty.json"
+    },
+    {
+      "group": "previous",
+      "id": "N07-after-observation-added",
+      "expected_exit": 1,
+      "actual_exit": 1,
+      "report": "previous/N07-after-observation-added.report.json",
+      "input": "../samples/N07-after-observation-added.json"
+    },
+    {
+      "group": "previous",
+      "id": "N08-failed-exit-code-zero",
+      "expected_exit": 1,
+      "actual_exit": 1,
+      "report": "previous/N08-failed-exit-code-zero.report.json",
+      "input": "../samples/N08-failed-exit-code-zero.json"
+    },
+    {
+      "group": "previous",
+      "id": "N09-failed-command-without-unit",
+      "expected_exit": 1,
+      "actual_exit": 1,
+      "report": "previous/N09-failed-command-without-unit.report.json",
+      "input": "../samples/N09-failed-command-without-unit.json"
+    },
+    {
+      "group": "previous",
+      "id": "N10-evidence-hashes-empty",
+      "expected_exit": 1,
+      "actual_exit": 1,
+      "report": "previous/N10-evidence-hashes-empty.report.json",
+      "input": "../samples/N10-evidence-hashes-empty.json"
+    },
+    {
+      "group": "previous",
+      "id": "N11-evidence-unit-mismatch",
+      "expected_exit": 1,
+      "actual_exit": 1,
+      "report": "previous/N11-evidence-unit-mismatch.report.json",
+      "input": "../samples/N11-evidence-unit-mismatch.json"
+    },
+    {
+      "group": "previous",
+      "id": "N12-stop-stage-with-first-side-effect",
+      "expected_exit": 1,
+      "actual_exit": 1,
+      "report": "previous/N12-stop-stage-with-first-side-effect.report.json",
+      "input": "../samples/N12-stop-stage-with-first-side-effect.json"
+    },
+    {
+      "group": "previous",
+      "id": "N13-package-consumed-removed",
+      "expected_exit": 1,
+      "actual_exit": 1,
+      "report": "previous/N13-package-consumed-removed.report.json",
+      "input": "../samples/N13-package-consumed-removed.json"
+    },
+    {
+      "group": "previous",
+      "id": "N14-null-result",
+      "expected_exit": 1,
+      "actual_exit": 1,
+      "report": "previous/N14-null-result.report.json",
+      "input": "../samples/N14-null-result.json"
+    },
+    {
+      "group": "previous",
+      "id": "N15-missing-hash-value",
+      "expected_exit": 1,
+      "actual_exit": 1,
+      "report": "previous/N15-missing-hash-value.report.json",
+      "input": "../samples/N15-missing-hash-value.json"
+    },
+    {
+      "group": "previous",
+      "id": "N16-dbops-migration-started",
+      "expected_exit": 1,
+      "actual_exit": 1,
+      "report": "previous/N16-dbops-migration-started.report.json",
+      "input": "../samples/N16-dbops-migration-started.json"
+    },
+    {
+      "group": "previous",
+      "id": "N17-alembic-migration-started",
+      "expected_exit": 1,
+      "actual_exit": 1,
+      "report": "previous/N17-alembic-migration-started.report.json",
+      "input": "../samples/N17-alembic-migration-started.json"
+    },
+    {
+      "group": "previous",
+      "id": "X02-target-db-prod",
+      "expected_exit": 1,
+      "actual_exit": 1,
+      "report": "previous/X02-target-db-prod.report.json",
+      "input": "../samples/X02-target-db-prod.json"
+    },
+    {
+      "group": "previous",
+      "id": "X03-destructive-token",
+      "expected_exit": 1,
+      "actual_exit": 1,
+      "report": "previous/X03-destructive-token.report.json",
+      "input": "../samples/X03-destructive-token.json"
+    },
+    {
+      "group": "previous",
+      "id": "X04-ledger-missing",
+      "expected_exit": 1,
+      "actual_exit": 1,
+      "report": "previous/X04-ledger-missing.report.json",
+      "input": "../samples/X04-ledger-missing.json"
+    },
+    {
+      "group": "previous",
+      "id": "X05-pushed-true",
+      "expected_exit": 1,
+      "actual_exit": 1,
+      "report": "previous/X05-pushed-true.report.json",
+      "input": "../samples/X05-pushed-true.json"
+    },
+    {
+      "group": "previous",
+      "id": "X06-passed-empty-migrations-no-stop-stage",
+      "expected_exit": 1,
+      "actual_exit": 1,
+      "report": "previous/X06-passed-empty-migrations-no-stop-stage.report.json",
+      "input": "../samples/X06-passed-empty-migrations-no-stop-stage.json"
+    },
+    {
+      "group": "previous",
+      "id": "X07-passed-without-after-observation",
+      "expected_exit": 1,
+      "actual_exit": 1,
+      "report": "previous/X07-passed-without-after-observation.report.json",
+      "input": "../samples/X07-passed-without-after-observation.json"
+    }
+  ],
+  "evidence_sha256": {
+    "apply-complete.json": "1f0e13450e635f7258d3d864865fa844a37dc3002fbaa483c71a0951fb27fb4f",
+    "apply-instructions.json": "677c8a32bc0bffae1957014bae44b501e926736b85bd75129e8ccf0813d437b5",
+    "cli-commands.txt": "c5e506d77e8bbd7324902f70aa274fb1700148ecba564800cf983f3851ee87e3",
+    "diffs/design.md.diff": "441d5fe0b7d9e214a75ba7d68ade811efdc87ec3a6efc6b81c571bac36dfa856",
+    "diffs/execution-protocol.md.diff": "b19abe8dc7effdc307a2956a7db5f410a9eab60f1cc73ad2f7916bc56b74c514",
+    "diffs/implementation-package.md.diff": "1954455b46d1e7df7d063bb25974311c1a5106e1a3fa361d8ebc7c45b386a9b0",
+    "diffs/implementation-return.schema.json.diff": "00519054c21689b82d4d50fe9171d57553d1c0111e16bd9746af97016015516d",
+    "diffs/implementation_return_compat.py.diff": "ab3470a832b67df5dc91bedad43562d43015b58109798088755d5b92d5908b65",
+    "diffs/proposal.md.diff": "b9ca6d9363d566609269dbdade4674fd2e67dc404ce39cfeb407171e4e20b6e1",
+    "diffs/spec.md.diff": "449e111e2021261211b504714fd5504a19464298c91979662c0f02c8ffacc55f",
+    "diffs/tasks.md.diff": "0637a2f43c6331d873e1b820a7437d21ba5f83c3ef9c06118341270fe088c162",
+    "diffs/test_authorized_dev_db_verification_return_contracts.py.diff": "c7971aae6bffd9098d652104d0c73c93bf5e7170065f4100caafe23f8357e707",
+    "focused-protocol.txt": "5e807cc6fa51a9428ab5b967bae5ce938f759489ae719196b65962bc755744dd",
+    "focused-returns.txt": "b53ad834c3904566c4e7e380284c23aaf7e4c5db6157af160d25f49e024ffb8d",
+    "git-diff-check.txt": "9b1aa7305eb41108ac94d2bd642c0430c74f9f1e31c40fd80913f75a304af307",
+    "matrix.tsv": "bcd1e31677c53e429ba6af3a0656c923b5ec8d2d644a5953a33c48f37043b6d1",
+    "new/blank-reason.json": "fb3a42f5ad383363d4eb0ef38c76ebd4be4fae48ef1994abce26a45dcc7f6e40",
+    "new/blank-reason.report.json": "3804a0382a28a072f53f0e9237834afebf8b4977517314fe24880813665798f8",
+    "new/migration-started.json": "a715631f504dcca43c3081bdea3ba375d8124f2b7b5210a7c808727bf38de417",
+    "new/migration-started.report.json": "5b5d96a8b151b953113a790054844c990dd900ab3b7a8f332fd40d13311c80c7",
+    "new/missing-evidence.json": "fe8da79d8eb03f70712a6bc62b09ea2ddc71755e35e4226e21a03c9dbb0cafc7",
+    "new/missing-evidence.report.json": "1802c3dc354a0b32062f3e8139c4fb809c72bc112602c8a803f17fac4be812bc",
+    "new/missing-reason.json": "4b21d716e8a8a2693bc97bb504d35c0cdb93342be36e839d4b7456b4074579f4",
+    "new/missing-reason.report.json": "3804a0382a28a072f53f0e9237834afebf8b4977517314fe24880813665798f8",
+    "new/missing-result.json": "d1e936912090ce975e5be725e3698d07286c13f38e36ee4116ea3d2f6e2c4a31",
+    "new/missing-result.report.json": "3804a0382a28a072f53f0e9237834afebf8b4977517314fe24880813665798f8",
+    "new/version-mismatch.json": "4841146d5fd4c4d1ce99a80e933467e10445f17ca20d3d25ba32130982e181ee",
+    "new/version-mismatch.report.json": "6661d1b1a7c5db1dbf33ac6ccf1f1be37607651352bd46fe524de5f750ed2617",
+    "new/wrong-unit.json": "74e49b54874e864f6c9a09f12f428ba7880243e898404ae55d7e3cb3369e7ea8",
+    "new/wrong-unit.report.json": "1802c3dc354a0b32062f3e8139c4fb809c72bc112602c8a803f17fac4be812bc",
+    "offline-cli.txt": "0258685cfc349f6cf088051fd6d4cdd367ab249e01fa51607ef733588865fb96",
+    "openspec-after.txt": "43be94e7eb4aa603adbb01ae621bbe36785f784a575636dc73d5e8c4b0e81ff0",
+    "openspec-before.txt": "43be94e7eb4aa603adbb01ae621bbe36785f784a575636dc73d5e8c4b0e81ff0",
+    "preflight.json": "babb91500adce84af1b44915a6f19bee85b04b543bb1743f59f121e06dcc34b8",
+    "previous/A0-original-gap.report.json": "d7e8c4c8275e23b5d5bb05e278936587c4f3853f598bb855d3a80faeadd4f3d6",
+    "previous/A1-gap-plus-first-db-command-stop-stage.report.json": "6661d1b1a7c5db1dbf33ac6ccf1f1be37607651352bd46fe524de5f750ed2617",
+    "previous/A1b-stop-branch-empty-observations.report.json": "6661d1b1a7c5db1dbf33ac6ccf1f1be37607651352bd46fe524de5f750ed2617",
+    "previous/C01-preflight-blocked-unconsumed.report.json": "504fe98fedb4d279240a716e991538d0b2e149f219a94c2a9728298061e8f38f",
+    "previous/C02-caseB-control.report.json": "6661d1b1a7c5db1dbf33ac6ccf1f1be37607651352bd46fe524de5f750ed2617",
+    "previous/C03-legacy-consumed-passed-first-side-effect.report.json": "6661d1b1a7c5db1dbf33ac6ccf1f1be37607651352bd46fe524de5f750ed2617",
+    "previous/C04-consumed-passed-first-db-command.report.json": "6661d1b1a7c5db1dbf33ac6ccf1f1be37607651352bd46fe524de5f750ed2617",
+    "previous/N01-package-consumed-false.report.json": "217763210b507224eb5173c19cdf7faf3e24fcf22d8145fe1949297e76efb89b",
+    "previous/N02-result-passed.report.json": "4291d4374b7e0c8cf71ec60e804b2bcfc669a960ab41d2d97b7357d24f198fce",
+    "previous/N02b-result-partial.report.json": "53a8e0a74f1dfd757cf2c3cce1f957d2b84e570a46e52c7f25cc774930633f3e",
+    "previous/N03-stop-stage-removed.report.json": "d7e8c4c8275e23b5d5bb05e278936587c4f3853f598bb855d3a80faeadd4f3d6",
+    "previous/N03b-stop-stage-migration.report.json": "03311a90fba3e570f871fc995e59ecbd26faf0c0794e23f9c34a1e76d0540eff",
+    "previous/N04-stop-stage-after-observation.report.json": "cc0358d7b0ab49b730f56d2df13420e3717b1213caca716b711d69de91ae538c",
+    "previous/N05-applied-migrations-non-empty.report.json": "0e1f4e5c89af62d1d0a3fe929a3cd5400e080570cef0fbc800b2871b1d98efb1",
+    "previous/N06-effects-non-empty.report.json": "021b739b0b09aca100d314b9cc5b70ef06d739f6bf59b56a1b234490b37f9e3e",
+    "previous/N07-after-observation-added.report.json": "a373cdd66c7d9470d8fcb8ecc5aec57290695517a4136c8f150ceee328447f5b",
+    "previous/N08-failed-exit-code-zero.report.json": "ff6a5e1602c4c85f8ba65906f9ccd3946581482c66f24508e9c5692aa1d3c3b2",
+    "previous/N09-failed-command-without-unit.report.json": "aa96b30a6423d92deeed89090f9b0a96b7408ddf349464bf91c0fcea2d32d961",
+    "previous/N10-evidence-hashes-empty.report.json": "fe2d031bba672b290e4a8bf9922243d7a937faf6b41fb2f9742c5ea35e05ff37",
+    "previous/N11-evidence-unit-mismatch.report.json": "fe2d031bba672b290e4a8bf9922243d7a937faf6b41fb2f9742c5ea35e05ff37",
+    "previous/N12-stop-stage-with-first-side-effect.report.json": "b93e6ad2a006cceb7db3d1e718efd85bef76fb9df5b2932a660242f025e5dccc",
+    "previous/N13-package-consumed-removed.report.json": "6f80def2ea3ebd943f55e7c9f0560c51b82cba7051abab9426a57d747f6b2ebc",
+    "previous/N14-null-result.report.json": "5c9c95ee21c1927a3107914af87cc461a9661bc61d98a330c411e88c2ae3f306",
+    "previous/N15-missing-hash-value.report.json": "fe2d031bba672b290e4a8bf9922243d7a937faf6b41fb2f9742c5ea35e05ff37",
+    "previous/N16-dbops-migration-started.report.json": "dbd41521e0583f7676a257074a4026612ad74c9c26c5df5641c82c23fe1c9ff1",
+    "previous/N17-alembic-migration-started.report.json": "dbd41521e0583f7676a257074a4026612ad74c9c26c5df5641c82c23fe1c9ff1",
+    "previous/X02-target-db-prod.report.json": "3bcb052304abd7cb30ed1d9f44c1a9cb7f494782562f2772fe05db9e7fc71432",
+    "previous/X03-destructive-token.report.json": "fc5610060cc30bdf1e12e6ed5b7b3fba076f14571a5ab88ac5cca0eef5f768b7",
+    "previous/X04-ledger-missing.report.json": "97421802aa7433da96f63dba05c033b655ec624e519e65f884eb60bbb5e7b3d3",
+    "previous/X05-pushed-true.report.json": "4c42a3a3303fac4741fe08fcc767a5ea0718e9b74a85a36871ae15322bb78a7a",
+    "previous/X06-passed-empty-migrations-no-stop-stage.report.json": "5d8c096746957319891d663ab730159395771684632650c630b44b7872a4fc8f",
+    "previous/X07-passed-without-after-observation.report.json": "81e68ed469827ada19f29fab0000e8e03af6a0e9bb16d0991e368b083a1fe664",
+    "run-cases.py": "23b90feb751fdd21e17178d86bba558e02d1cdbdeeb2e2eeb60d8a336d473da4",
+    "version-check.stdout.txt": "44e65b1469b0240b7f25babc46440266ded407f2f773d26b6b1f041c9b3c9748"
+  },
+  "not_verified": [
+    "Database connectivity, real SQL and migration execution were outside this offline acceptance. The strict CLI checks structured receipt evidence."
+  ]
+}

@@ -181,3 +181,176 @@ A controlled verification package SHALL consume its one-shot window at the first
 #### Scenario: Verification completes without implementation
 - **WHEN** controlled verification finishes without creating or applying a change
 - **THEN** the return SHALL use a mode-specific verification result with no fabricated feature commit, archive, spec-sync, push, or implementation phase, and its findings SHALL grant no permission to later packages
+
+### Requirement: Read-only SQL units SHALL stop the client at the first statement error
+
+Every read-only verification SQL unit of an `authorized-dev-db-verification` package (identity check, version read, before/after snapshot, effect assertion, sequence association or value query) SHALL run with client error stop enabled, the `ON_ERROR_STOP` equivalent for `psql`. Any SQL statement error SHALL make the client exit non-zero immediately, without running the later statements of that unit.
+
+#### Scenario: Invalid column in a read-only unit
+
+- **WHEN** a read-only unit contains a statement that references a non-existent column or function
+- **THEN** the SQL client SHALL exit non-zero at that statement and SHALL NOT execute the remaining statements of the unit
+
+#### Scenario: Success is not inferred from the last statement
+
+- **WHEN** a unit is judged after execution
+- **THEN** success SHALL be judged only from the client exit code of the whole unit, never from the status of the last statement, empty output, or the outer shell status
+
+### Requirement: Shell pipelines SHALL propagate SQL client failure
+
+When a unit's output is captured through a shell pipeline (for example `tee` or a redirection), the pipeline SHALL propagate the client failure, the `pipefail` equivalent, and keep the client's exit code. Success of `tee`, a redirection, or the last pipeline command SHALL NOT mask a non-zero client exit.
+
+#### Scenario: Client fails behind a successful tee
+
+- **WHEN** the SQL client exits non-zero and the `tee` at the end of the pipeline exits zero
+- **THEN** the unit SHALL be reported with the client's non-zero exit code and the client error SHALL remain in the unit's stderr evidence
+
+### Requirement: Any read-only verification failure SHALL stop later units and all writes
+
+Any SQL statement error, output parse failure, or assertion failure in a read-only unit SHALL mark that unit failed/blocked, end the verification command with a non-zero status, and stop every later unit, the sole migration write action, and the walkthrough. The executor SHALL NOT rerun a consumed package, replace failed evidence with a corrected rerun, or run an automatic rollback or compensation.
+
+#### Scenario: Failed unit blocks the migration
+
+- **WHEN** a read-only unit fails before the migration command
+- **THEN** no later unit and no migration command SHALL run, and the package SHALL stay consumed with no rerun, rollback, or compensation
+
+#### Scenario: Failed evidence is not replaced
+
+- **WHEN** the executor discovers a mistake in the SQL of a failed unit
+- **THEN** the original failure evidence SHALL be preserved and SHALL NOT be replaced by a corrected rerun
+
+### Requirement: Unit evidence SHALL be bound and non-overwritable
+
+Command, stdout, stderr and exit code SHALL be bound per unit in separate evidence files with recorded paths and hashes. A failed unit's output SHALL be preserved as a separate non-overwritable file, and a later attempt on the same unit identifier SHALL be refused without changing the existing files.
+
+#### Scenario: Evidence files match their unit
+
+- **WHEN** a unit has been executed
+- **THEN** its evidence directory SHALL contain the command, stdout, stderr, exit code and a hash list that verifies against those files
+
+#### Scenario: Same unit identifier is attempted again
+
+- **WHEN** a unit is invoked again with an identifier whose evidence directory already exists
+- **THEN** the invocation SHALL be refused with a non-zero status, the client SHALL not run, and the existing evidence SHALL stay byte-identical
+
+### Requirement: SQL fail-closed rules SHALL NOT widen the authorized envelope
+
+An offline syntax check before connecting SHALL NOT replace target identity verification, read-only preconditions, or runtime client error closure. The fail-closed rules SHALL NOT widen query scope, database permissions, connection targets, or write-SQL authorization.
+
+#### Scenario: Offline syntax check passes
+
+- **WHEN** the SQL files pass an offline syntax check before the first connection
+- **THEN** runtime client error closure, the identity check and the read-only preconditions SHALL still be required
+
+### Requirement: Sequence lower-bound checks SHALL be conditional on a sequence association
+
+Before any sequence lower-bound check the executor SHALL determine, by a read-only query, whether the target column is associated with a sequence. When an association exists the executor SHALL verify the package's explicit lower bound and SHALL fail and stop when the value is below it.
+
+#### Scenario: Associated sequence meets the lower bound
+
+- **WHEN** the association query returns a sequence and the sequence value is at or above the package's lower bound
+- **THEN** the check SHALL pass and record the observed value
+
+#### Scenario: Associated sequence is below the lower bound
+
+- **WHEN** the association query returns a sequence and the sequence value is below the package's lower bound
+- **THEN** the check SHALL fail and stop later units and every write action
+
+### Requirement: No sequence association SHALL be recorded as not-applicable without repair SQL
+
+When the read-only association query succeeds and shows no associated sequence, the executor SHALL record `not-applicable` with the observed query value and SHALL NOT run setval, DDL, or any repair SQL.
+
+#### Scenario: Target column has no associated sequence
+
+- **WHEN** the association query succeeds and returns a single NULL result
+- **THEN** the executor SHALL record `not-applicable` with the query value and SHALL NOT execute any setval, DDL, or repair SQL
+
+### Requirement: An undetermined sequence association SHALL fail closed
+
+When the association query fails, permission is insufficient, the association cannot be determined, or the output cannot be parsed, the executor SHALL report failed/blocked and stop. The outcome SHALL NOT be treated as absent, and no pass SHALL be inferred.
+
+#### Scenario: Association query fails
+
+- **WHEN** the association query exits non-zero, for example because of insufficient permission
+- **THEN** the check SHALL be reported as failed/blocked and SHALL NOT be recorded as `not-applicable`
+
+#### Scenario: Association output cannot be parsed
+
+- **WHEN** the association query exits zero but returns zero rows, more than one row, or a value the lower-bound check cannot read as an integer
+- **THEN** the check SHALL be reported as failed/blocked and later units and every write action SHALL stop
+
+### Requirement: SQL fail-closed rules SHALL leave other execution modes unchanged
+
+The SQL fail-closed and conditional sequence rules SHALL apply only to `authorized-dev-db-verification` packages. `read-only-verification`, `controlled-verification` and the implementation modes SHALL keep their existing semantics, and the rules SHALL NOT turn the mode into a general shared-database template.
+
+#### Scenario: Other modes are unaffected
+
+- **WHEN** a package declares any mode other than `authorized-dev-db-verification`
+- **THEN** it SHALL be processed under the existing mode matrix without the SQL fail-closed or conditional sequence rules
+
+### Requirement: The authorized-dev-db ledger SHALL treat the first declared DB command as the consumption point
+
+The `authorized_dev_db_verification` ledger SHALL record `consumption_point: first-db-command` with `package_consumed: true` once the first declared DB command, including the read-only preflight connection, has started, regardless of the outcome. A package blocked before any connection SHALL stay unconsumed. Legacy consumption point values SHALL keep their original verdicts and the controlled-verification vocabulary SHALL be unchanged.
+
+#### Scenario: Read-only preflight connection starts
+
+- **WHEN** the executor opens the declared read-only preflight connection
+- **THEN** the ledger SHALL record `consumption_point: first-db-command` with `package_consumed: true`, even if every later command fails
+
+#### Scenario: Blocked before any connection
+
+- **WHEN** the package is rejected by the static envelope check before any connection
+- **THEN** the ledger SHALL record `consumption_point: preflight-blocked` with `package_consumed: false` and a `blocking_stage`
+
+#### Scenario: Legacy consumption point values
+
+- **WHEN** an existing receipt declares `first-side-effect` or `runtime-start` with `package_consumed: true`, a non-empty `applied_migrations` list and before/after observations
+- **THEN** the receipt SHALL keep its original verdict
+
+### Requirement: A consumed stop before the migration SHALL be recorded as an explicit pre-migration stop return
+
+When the first declared DB command has started and the migration command never started, the ledger SHALL record `consumption_point: first-db-command`, `package_consumed: true`, a `stop_stage` from the closed set of three pre-migration stages, and `result` of `blocked` or `failed`. The failed unit and its bound evidence SHALL be registered, `applied_migrations` and `effects` SHALL be empty, and no `after` observation SHALL be carried. `before` observations SHALL record what was actually obtained.
+
+#### Scenario: Stop in the identity check
+
+- **WHEN** the identity check unit fails with a non-zero exit code and the migration never starts
+- **THEN** the ledger SHALL pass validation with `stop_stage: db-identity-check` (closed set: `db-identity-check`, `migration-version-precondition`, `before-snapshot`), empty `applied_migrations` and `effects`, no `after` observation and the failed unit bound to its evidence hash
+
+#### Scenario: Version query exits zero and observes the wrong version
+
+- **WHEN** the version query exits zero but observes a version that does not match the package precondition and the migration never starts
+- **THEN** the stop ledger SHALL preserve `commands[].exit_code: 0` and record `verification_result: failed` and a nonblank `failure_reason` on that command with evidence hashes bound to its `unit`
+
+#### Scenario: Verification failure is missing its result, reason, or bound evidence
+
+- **WHEN** a zero-exit unit lacks the explicit failure result, nonblank reason, or same-unit evidence
+- **THEN** the stop ledger SHALL be rejected
+
+#### Scenario: Failure before a complete before snapshot
+
+- **WHEN** the failure happens before the full before snapshot is obtained
+- **THEN** the actually obtained `before` evidence SHALL be kept and the incomplete snapshot SHALL NOT be a violation
+
+#### Scenario: Missing stop stage on an otherwise empty consumed receipt
+
+- **WHEN** a consumed `first-db-command` receipt has empty `applied_migrations` and no `stop_stage`
+- **THEN** the original verdict (a consumed return must register the applied migration) SHALL apply
+
+### Requirement: A pre-migration stop return SHALL NOT carry migration-start facts
+
+A ledger carrying `stop_stage` SHALL be rejected when it combines with a consumed state of false, a result other than `blocked` or `failed`, a point other than `first-db-command`, a wild stop stage, a non-empty `applied_migrations` or `effects` list, an `after` observation, or a failed unit without a matching evidence hash entry. A migration that already started SHALL use the consumed-migration branch instead.
+
+#### Scenario: Migration-start facts in the stop branch
+
+- **WHEN** a ledger with `stop_stage` registers an applied migration, an effect, an `after` observation or a `passed` result
+- **THEN** the ledger SHALL be rejected
+
+#### Scenario: Failed unit without bound evidence
+
+- **WHEN** the failed unit's `unit` has no `evidence_hashes` entry with the same `unit`, or no failed unit is registered at all
+- **THEN** the ledger SHALL be rejected
+
+#### Scenario: Migration already started
+
+- **WHEN** the migration command has run
+- **THEN** the ledger SHALL NOT use `stop_stage` and SHALL register the actual migrations, effects and before/after observations under the consumed-migration branch

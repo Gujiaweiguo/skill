@@ -17,11 +17,26 @@ supported ``executor_protocol_version`` set, the protected permissions that must
 stay denied, the return ledger fields, and balanced code fences). They do NOT
 exercise executor runtime behaviour: stopping before a connection is enforced by
 the protocol text an agent follows, not by executable code.
+
+One exception, added by change ``skill-authorized-dev-db-sql-fail-closed``: the
+read-only SQL fail-closed rules of the authorized-dev-db-verification branch are
+backed by a reference command form (two fenced ``bash`` blocks in
+execution-protocol.md). ``AuthorizedDevDbSqlFailClosedTest`` extracts those
+blocks verbatim and executes them under ``set -euo pipefail`` against a stand-in
+SQL client in a temp directory, so failure propagation, evidence preservation
+and the sequence tri-state are exercised rather than only pinned as text. No
+database is contacted: real PostgreSQL / ``psql`` behaviour is not exercised.
 """
 
+import hashlib
 import importlib.util
 import json
+import os
 import re
+import shutil
+import subprocess
+import sys
+import tempfile
 import unittest
 from pathlib import Path
 from typing import Any
@@ -489,6 +504,850 @@ class ExecutionProtocolContractTest(unittest.TestCase):
         self.assertIsNotNone(gate)
         for required in ("永不可授予", "不得重跑", "保全证据"):
             self.assertIn(required, gate)
+
+
+# ---------------------------------------------------------------------------
+# authorized-dev-db-verification: read-only SQL fail-closed and conditional
+# sequence check (change ``skill-authorized-dev-db-sql-fail-closed``, contract v2.5)
+# ---------------------------------------------------------------------------
+
+AUTHORIZED_MODE = "authorized-dev-db-verification"
+AUTHORIZED_CONTRACT_SECTION = "授权开发库核验包（authorized-dev-db-verification，v2.4）"
+READONLY_TEMPLATE_HEADING = (
+    "## 权限宣告（package_id: <id>，execution_mode: read-only-verification）"
+)
+# A line of each reference block in execution-protocol.md.
+REFERENCE_FORM_MARKER = "sql_unit() {"
+SEQUENCE_CALL_MARKER = 'sequence_state "$EVIDENCE_ROOT/s1-seq-assoc"'
+
+# Markers of the v2.5 rules. In the protocol they are allowed only inside the
+# authorized-dev-db regions, so the rules cannot leak into another mode.
+PROTOCOL_MARKERS: tuple[str, ...] = (
+    "ON_ERROR_STOP",
+    "pipefail",
+    "sql_unit",
+    "sequence_state",
+    "sequence_floor",
+    "not-applicable",
+    "setval",
+)
+# ``pipefail`` already appears in the contract's unrelated sign-off script, so
+# only the backticked rule wording counts as a new marker there.
+CONTRACT_MARKERS: tuple[str, ...] = (
+    "ON_ERROR_STOP",
+    "`pipefail`",
+    "not-applicable",
+    "`setval`",
+)
+# Text that would turn a read-only probe into a write. Nothing like it may be
+# executed while a sequence association is absent or unknown.
+WRITE_SQL_TOKENS: tuple[str, ...] = (
+    "setval",
+    "nextval",
+    "create ",
+    "alter ",
+    "insert ",
+    "update ",
+    "delete ",
+    "drop ",
+    "truncate ",
+)
+
+# Stand-in for the SQL client. It is written into a temp directory by the
+# executable tests and never contacts a database.
+_STANDIN_CLIENT = r'''#!/usr/bin/env python3
+"""Stand-in for psql, used only by offline contract tests; it never contacts a database.
+
+It models the two psql behaviours the contract relies on:
+* with ON_ERROR_STOP: the first failing statement makes the client exit non-zero
+  immediately and no later statement runs;
+* without ON_ERROR_STOP: a failing statement is reported on stderr, later
+  statements still run and the client exits zero.
+
+Sidecar files next to the SQL file drive the outcome:
+  <sql>.result  canned stdout, written only when the run reaches the end of the file
+  <sql>.fail    substring identifying the statement that fails
+  <sql>.stderr  error text written for that statement
+  <sql>.code    client exit code for the failure (default 3)
+Each invocation appends one JSON line to the file named by $STANDIN_LOG.
+"""
+import json
+import os
+import sys
+from pathlib import Path
+
+
+def _log(record: dict) -> None:
+    target = os.environ.get("STANDIN_LOG")
+    if target:
+        with open(target, "a", encoding="utf-8") as handle:
+            handle.write(json.dumps(record, ensure_ascii=False) + "\n")
+
+
+def main() -> int:
+    args = sys.argv[1:]
+    on_error_stop = False
+    sql_file = None
+    index = 0
+    while index < len(args):
+        arg = args[index]
+        if arg == "-v" and index + 1 < len(args):
+            index += 1
+            on_error_stop = args[index] == "ON_ERROR_STOP=1"
+        elif arg.startswith("--variable="):
+            on_error_stop = arg == "--variable=ON_ERROR_STOP=1"
+        elif arg in ("-f", "--file") and index + 1 < len(args):
+            index += 1
+            sql_file = args[index]
+        elif arg.startswith("--file="):
+            sql_file = arg.split("=", 1)[1]
+        index += 1
+    record = {"sql_file": sql_file, "on_error_stop": on_error_stop,
+              "executed": [], "exit_code": None}
+    path = Path(sql_file) if sql_file else None
+    if path is None or not path.is_file():
+        sys.stderr.write("psql: could not read from input file\n")
+        record["exit_code"] = 2
+        _log(record)
+        return 2
+
+    def sidecar(suffix: str) -> str | None:
+        candidate = path.with_name(path.name + suffix)
+        return candidate.read_text(encoding="utf-8") if candidate.is_file() else None
+
+    fail_marker = (sidecar(".fail") or "").strip()
+    error_text = (sidecar(".stderr") or "").strip() or (
+        'column "%s" does not exist' % fail_marker
+    )
+    try:
+        failure_code = int((sidecar(".code") or "3").strip())
+    except ValueError:
+        failure_code = 3
+    statements = [chunk.strip() for chunk in path.read_text(encoding="utf-8").split(";")]
+    exit_status = 0
+    for number, statement in enumerate(statements, 1):
+        if not statement or statement.startswith("--"):
+            continue
+        if fail_marker and fail_marker in statement:
+            sys.stderr.write("psql:%s:%d: ERROR:  %s\n" % (path.name, number, error_text))
+            if on_error_stop:
+                record["exit_code"] = failure_code
+                record["stopped_at"] = number
+                _log(record)
+                return failure_code
+            exit_status = 0  # psql default: report the error and keep going
+            continue
+        record["executed"].append(statement)
+    result = sidecar(".result")
+    if result is not None:
+        sys.stdout.write(result)
+    record["exit_code"] = exit_status
+    _log(record)
+    return exit_status
+
+
+if __name__ == "__main__":
+    sys.exit(main())
+'''
+
+
+def _line_index(lines: list[str], prefix: str, start: int = 0) -> int | None:
+    return next((i for i in range(start, len(lines)) if lines[i].startswith(prefix)), None)
+
+
+def _fenced_block_end(lines: list[str], start: int) -> int | None:
+    """Index of the first closing fence (a bare ``` line) after ``start``."""
+    return next((i for i in range(start + 1, len(lines)) if lines[i].strip() == "```"), None)
+
+
+class _AuthorizedDevDbDocs:
+    """Documents shared by the two test classes below; has no tests of its own."""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        for path in (CONTRACT, PROTOCOL, SKILL_MD, SHARED_SCHEMA, COMPAT):
+            if not path.is_file():
+                raise unittest.SkipTest(
+                    f"contract source not found: {path}; cross-file check unavailable "
+                    "(not silently passed)"
+                )
+        cls.contract = _read(CONTRACT)
+        cls.contract_lines = cls.contract.splitlines()
+        cls.contract_section = _section(cls.contract, AUTHORIZED_CONTRACT_SECTION)
+        cls.protocol = _read(PROTOCOL)
+        cls.protocol_lines = cls.protocol.splitlines()
+        cls.skill_md = _read(SKILL_MD)
+        cls.compat = _load_compat()
+        cls.ledger_schema = json.loads(_read(SHARED_SCHEMA))["properties"][
+            "authorized_dev_db_verification"
+        ]["properties"]
+
+    def _block(self, marker: str) -> str:
+        """The fenced protocol block that contains ``marker`` (verbatim text)."""
+        self.assertTrue(
+            any(marker in ln for ln in self.protocol_lines),
+            f"execution-protocol.md has no line with {marker!r}",
+        )
+        return _fenced_block_containing(self.protocol_lines, marker)
+
+    def _protocol_slice(self, start_prefix: str, end_prefix: str) -> tuple[int, int]:
+        lines = self.protocol_lines
+        start = _line_index(lines, start_prefix)
+        end = _line_index(lines, end_prefix, (start or 0) + 1)
+        self.assertIsNotNone(start, f"protocol line missing: {start_prefix}")
+        self.assertIsNotNone(end, f"protocol line missing: {end_prefix}")
+        return start, end
+
+    def _authorized_protocol_ranges(self) -> list[tuple[int, int]]:
+        """[start, end) line ranges of the authorized-dev-db regions of the protocol."""
+        lines = self.protocol_lines
+        item13 = _line_index(lines, "- [ ] 13. ")
+        self.assertIsNotNone(item13, "protocol preflight item 13 missing")
+        item13_end = _fenced_block_end(lines, item13)
+        self.assertIsNotNone(item13_end, "preflight checklist fence not closed")
+        ranges = [(item13, item13_end), self._protocol_slice(
+            "**authorized-dev-db-verification 执行纪律", "**实现模式执行循环**"
+        )]
+        for i, ln in enumerate(lines):
+            if ln.startswith("- [ ] authorized-dev-db-verification 包的回执分支") or ln.startswith(
+                "| 授权 dev 库"
+            ):
+                ranges.append((i, i + 1))
+        return ranges
+
+
+class AuthorizedDevDbSqlFailClosedTextTest(_AuthorizedDevDbDocs, unittest.TestCase):
+    """Pins the v2.5 rules in the contract and the protocol, and their scope."""
+
+    def test_contract_states_per_statement_fail_closed(self) -> None:
+        for fragment in (
+            "ON_ERROR_STOP",
+            "`pipefail`",
+            "`tee`",
+            "不继续执行后续 statement",
+            "立即停止后续核验单元与全部写动作",
+            "不可覆盖",
+            "不得由修正后重跑覆盖",
+            "无自动回滚或补偿",
+            "离线语法检查",
+            "不扩大查询范围",
+        ):
+            with self.subTest(fragment=fragment):
+                self.assertIn(fragment, self.contract_section)
+        self.assertTrue(
+            any(ln.startswith("| v2.5 |") for ln in self.contract_lines),
+            "contract version table has no v2.5 row",
+        )
+
+    def test_contract_states_conditional_sequence_check(self) -> None:
+        for fragment in (
+            "`not-applicable`",
+            "`setval`",
+            "存在关联",
+            "不存在关联",
+            "关联未知",
+            "低于下限",
+            "不得按不存在处理",
+            "不得推断通过",
+            "仅在关联查询成功且明确无关联时成立",
+        ):
+            with self.subTest(fragment=fragment):
+                self.assertIn(fragment, self.contract_section)
+
+    def test_fail_closed_rules_are_scoped_to_the_authorized_dev_db_branch(self) -> None:
+        protocol_ranges = self._authorized_protocol_ranges()
+        for number, line in enumerate(self.protocol_lines, 1):
+            for marker in PROTOCOL_MARKERS:
+                if marker in line:
+                    self.assertTrue(
+                        any(start <= number - 1 < end for start, end in protocol_ranges),
+                        f"{marker!r} outside the authorized-dev-db regions at "
+                        f"execution-protocol.md:{number}",
+                    )
+        lines = self.contract_lines
+        start = _line_index(lines, "## " + AUTHORIZED_CONTRACT_SECTION)
+        end = _line_index(lines, "## ", (start or 0) + 1)
+        self.assertIsNotNone(start)
+        self.assertIsNotNone(end)
+        for number, line in enumerate(lines, 1):
+            for marker in CONTRACT_MARKERS:
+                if marker in line:
+                    self.assertTrue(
+                        start <= number - 1 < end or line.startswith("| v2.5 |"),
+                        f"{marker!r} outside the authorized-dev-db section at "
+                        f"implementation-package.md:{number}",
+                    )
+        # The permission templates of the other verification modes stay free of the rules.
+        for heading in (READONLY_TEMPLATE_HEADING, CONTROLLED_TEMPLATE_HEADING):
+            with self.subTest(template=heading):
+                block = _fenced_block_containing(self.protocol_lines, heading)
+                for marker in PROTOCOL_MARKERS:
+                    self.assertNotIn(marker, block)
+        controlled_start, controlled_end = self._protocol_slice(
+            "**受控核验执行纪律", "**authorized-dev-db-verification 执行纪律"
+        )
+        controlled = "\n".join(self.protocol_lines[controlled_start:controlled_end])
+        for marker in PROTOCOL_MARKERS:
+            self.assertNotIn(marker, controlled)
+
+    def test_preflight_requires_error_closure_declaration_and_stop_rule(self) -> None:
+        lines = self.protocol_lines
+        start = _line_index(lines, "- [ ] 13. ")
+        end = _fenced_block_end(lines, start)
+        self.assertIsNotNone(start)
+        self.assertIsNotNone(end)
+        item = lines[start:end]
+        plan = [ln for ln in item if "⑧" in ln]
+        self.assertEqual(len(plan), 1, plan)
+        for fragment in ("只读核验单元", "ON_ERROR_STOP", "pipefail"):
+            self.assertIn(fragment, plan[0])
+        stop = [ln for ln in item if ln.strip().startswith("⑫")]
+        self.assertEqual(len(stop), 1, stop)
+        for fragment in ("只读 SQL 单元闭锁", "sequence 条件式核验", "立即停止", "不得重跑"):
+            self.assertIn(fragment, stop[0])
+
+    def test_execution_discipline_states_closure_properties_and_sequence_table(self) -> None:
+        start, end = self._protocol_slice(
+            "**authorized-dev-db-verification 执行纪律", "**实现模式执行循环**"
+        )
+        discipline = "\n".join(self.protocol_lines[start:end])
+        for fragment in (
+            "**只读 SQL 单元闭锁（fail closed，契约 v2.5）**",
+            "客户端错误闭锁",
+            "管道失败传播",
+            "不推断成功",
+            "证据按单元绑定",
+            "调用纪律",
+            "`set -euo pipefail`",
+            "离线语法检查",
+            "不扩大查询范围",
+            "不以修正后重跑覆盖原失败证据",
+            "**sequence 条件式核验（契约 v2.5）**",
+            "仅在关联查询成功且明确无关联时成立",
+        ):
+            with self.subTest(fragment=fragment):
+                self.assertIn(fragment, discipline)
+        # The decision table is indented under its bullet, so strip before parsing.
+        rows = [
+            [c.strip() for c in ln.strip().strip("|").split("|")]
+            for ln in discipline.splitlines()
+            if ln.strip().startswith("|")
+        ]
+        rows = [r for r in rows if not all(c.startswith("---") for c in r)]
+        self.assertEqual([[c for c in r[1:2]] for r in rows[1:]],
+                         [["present（存在关联 sequence）"], ["absent（无关联 sequence）"], ["unknown"]], rows)
+        for fragment in ("低于下限", "`not-applicable`", "`setval`", "不得按 absent 处理，不得推断通过"):
+            self.assertIn(fragment, " ".join(cell for row in rows for cell in row))
+
+    def test_reference_blocks_are_closed_and_distinct(self) -> None:
+        reference = self._block(REFERENCE_FORM_MARKER)
+        for fragment in (
+            "set -o pipefail",
+            "-v ON_ERROR_STOP=1",
+            "-X",
+            "-At",
+            "| tee ",
+            'mkdir -p -- "$EVIDENCE_ROOT" || return 77',
+            '[ -e "$dir" ] && return 78',
+            'mkdir -- "$dir" || return 77',
+            'sha256sum',
+            '"$dir/command"',
+            '"$dir/stderr"',
+            '"$dir/stdout"',
+            '"$dir/exit_code"',
+            "unit_value() {",
+            "sequence_state() {",
+            "sequence_floor() {",
+        ):
+            with self.subTest(fragment=fragment):
+                self.assertIn(fragment, reference)
+        call_form = self._block(SEQUENCE_CALL_MARKER)
+        self.assertNotEqual(reference, call_form)
+        self.assertEqual(call_form.count("'<下限>'"), 1, call_form)
+        for fragment in ("present)", "absent)", "sequence_floor ", "not-applicable", "setval",
+                         "*)", "unexpected sequence_state", "exit 1 ;;"):
+            self.assertIn(fragment, call_form)
+
+    def test_rejection_table_covers_masked_sql_failure_and_unknown_sequence(self) -> None:
+        rows = _table_rows(_section(self.protocol, "常见拒绝原因表"))
+        masked = [r for r in rows if r[0].startswith("授权 dev 库只读 SQL")]
+        self.assertEqual(len(masked), 1, [r[0] for r in rows])
+        for fragment in ("ON_ERROR_STOP", "pipefail", "tee", "立即停止", "不得重跑",
+                         "不以修正后重跑覆盖原失败证据"):
+            self.assertIn(fragment, " ".join(masked[0]))
+        unknown = [r for r in rows if r[0].startswith("授权 dev 库 sequence")]
+        self.assertEqual(len(unknown), 1, [r[0] for r in rows])
+        for fragment in ("failed/blocked", "不得按不存在处理", "`setval`"):
+            self.assertIn(fragment, " ".join(unknown[0]))
+
+    def test_return_branch_maps_unit_evidence_and_sequence_state(self) -> None:
+        item = [ln for ln in self.protocol_lines
+                if ln.startswith("- [ ] authorized-dev-db-verification 包的回执分支")]
+        self.assertEqual(len(item), 1)
+        for fragment in (
+            "`commands`",
+            "`evidence_hashes`",
+            "`observations`",
+            "`exit_code`",
+            "sequence_applicability",
+            "`not-applicable`",
+            "不得被后续记录替换",
+        ):
+            self.assertIn(fragment, item[0])
+        # The existing shared ledger fields carry the evidence; no schema change is implied.
+        for field in ("commands", "observations", "evidence_hashes", "findings"):
+            self.assertIn(field, self.ledger_schema)
+        for field in ("commands", "observations", "evidence_hashes"):
+            self.assertTrue(
+                self.ledger_schema[field]["items"].get("additionalProperties"),
+                f"{field} items must allow the per-unit evidence keys",
+            )
+
+    def test_skill_md_does_not_duplicate_sql_command_forms(self) -> None:
+        for marker in ("ON_ERROR_STOP", "pipefail", "psql", "sql_unit", "setval", "sequence_state"):
+            self.assertNotIn(marker, self.skill_md)
+        route = [ln for ln in self.skill_md.splitlines()
+                 if f"`execution_mode: {AUTHORIZED_MODE}`" in ln]
+        self.assertEqual(len(route), 1)
+        self.assertIn("execution-protocol.md", route[0])
+
+    def test_protocol_header_points_at_contract_v2_5(self) -> None:
+        header = [ln for ln in self.protocol_lines if ln.startswith("> 契约权威：")]
+        self.assertEqual(len(header), 1)
+        self.assertIn("v2.5", header[0])
+
+
+class AuthorizedDevDbSqlFailClosedExecutionTest(_AuthorizedDevDbDocs, unittest.TestCase):
+    """Executes the protocol's reference command form against a stand-in SQL client.
+
+    Real PostgreSQL / ``psql`` behaviour is not exercised: the stand-in only
+    models stop-at-first-error (``ON_ERROR_STOP``) and ``NULL`` rendered as an
+    empty line under ``-At``.
+    """
+
+    def setUp(self) -> None:
+        if shutil.which("bash") is None or shutil.which("sha256sum") is None:
+            raise unittest.SkipTest(
+                "bash or sha256sum unavailable: the reference command form cannot be "
+                "executed here (not silently passed)"
+            )
+        self._new_sandbox()
+
+    def _new_sandbox(self) -> None:
+        tmp = tempfile.TemporaryDirectory(prefix="sql-fail-closed-")
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        self.sql_dir = self.root / "sql"
+        self.sql_dir.mkdir()
+        self.standin = self.root / "standin_psql.py"
+        self.standin.write_text(_STANDIN_CLIENT, encoding="utf-8")
+        self.marker = self.root / "write-action-ran"  # stands in for the sole write action
+        self.log = self.root / "standin.log"
+
+    def _sql(self, name: str, text: str, **sidecars: Any) -> Path:
+        path = self.sql_dir / name
+        path.write_text(text, encoding="utf-8")
+        for suffix, value in sidecars.items():
+            path.with_name(f"{name}.{suffix}").write_text(str(value), encoding="utf-8")
+        return path
+
+    def _run(self, body: str, label: str = "run") -> tuple[subprocess.CompletedProcess[str], Path]:
+        """Run a ``set -euo pipefail`` driver: reference block, overrides, then ``body``."""
+        evidence = self.evidence_root / label
+        script = self.root / f"driver-{label}.sh"
+        script.write_text(
+            "\n".join(
+                [
+                    "set -euo pipefail",
+                    self._block(REFERENCE_FORM_MARKER),
+                    'EVIDENCE_ROOT="$1"; SQL_DIR="$2"; WRITE_MARKER="$5"',
+                    'SQL_CLIENT=("%s" "$3" -h db.example.invalid -U reader -d example_db)'
+                    % sys.executable,
+                    'export STANDIN_LOG="$4"',
+                    body,
+                ]
+            )
+            + "\n",
+            encoding="utf-8",
+        )
+        proc = subprocess.run(
+            ["bash", str(script), str(evidence), str(self.sql_dir), str(self.standin),
+             str(self.log), str(self.marker)],
+            capture_output=True,
+            text=True,
+            errors="replace",
+            timeout=60,
+        )
+        return proc, evidence
+
+    @property
+    def evidence_root(self) -> Path:
+        return self.root / "evidence"
+
+    def _standin_calls(self) -> list[dict[str, Any]]:
+        if not self.log.is_file():
+            return []
+        return [json.loads(ln) for ln in self.log.read_text(encoding="utf-8").splitlines() if ln]
+
+    def _unit_file(self, evidence: Path, unit: str, name: str) -> str:
+        return (evidence / unit / name).read_text(encoding="utf-8")
+
+    def _tree_hashes(self, evidence: Path) -> dict[str, str]:
+        return {
+            str(path.relative_to(evidence)): hashlib.sha256(path.read_bytes()).hexdigest()
+            for path in sorted(evidence.rglob("*"))
+            if path.is_file()
+        }
+
+    def _sequence_fixtures(
+        self, assoc: str | None = None, value: str | None = None, **assoc_sidecars: Any
+    ) -> None:
+        assoc_sidecars = dict(assoc_sidecars)
+        if assoc is not None:
+            assoc_sidecars["result"] = assoc
+        self._sql("seq-assoc.sql", "SELECT pg_get_serial_sequence('<table>', '<column>');\n",
+                  **assoc_sidecars)
+        value_sidecars = {"result": value} if value is not None else {}
+        self._sql("seq-value.sql", "SELECT last_value FROM <sequence>;\n", **value_sidecars)
+
+    def _sequence_body(self, floor: str = "100") -> str:
+        call_form = self._block(SEQUENCE_CALL_MARKER)
+        self.assertEqual(call_form.count("'<下限>'"), 1, call_form)
+        return call_form.replace("'<下限>'", f"'{floor}'") + '\n: > "$WRITE_MARKER"'
+
+    def _sequence_state_of(self, unit_dir: Path) -> tuple[int, str]:
+        """Classify an existing unit directory with the documented ``sequence_state``."""
+        rc_file = self.root / "classify.rc"
+        script = self.root / "classify.sh"
+        script.write_text(
+            "\n".join(
+                [
+                    "set -uo pipefail",
+                    self._block(REFERENCE_FORM_MARKER),
+                    f'sequence_state "{unit_dir}"',
+                    f'printf \'%s\\n\' "$?" > "{rc_file}"',
+                ]
+            )
+            + "\n",
+            encoding="utf-8",
+        )
+        subprocess.run(["bash", str(script)], capture_output=True, text=True, timeout=60)
+        return int(rc_file.read_text(encoding="utf-8").strip()), (
+            unit_dir / "sequence_state"
+        ).read_text(encoding="utf-8")
+
+    # --- acceptance 1: a failing statement fails the unit and stops the run ----
+
+    def test_sql_failure_fails_the_unit_and_stops_later_units_and_the_write_action(self) -> None:
+        self._sql("u01-identity.sql",
+                  "SELECT no_such_column FROM identity;\nSELECT current_database();\n",
+                  result="example_db\n", fail="no_such_column")
+        self._sql("u02-after.sql", "SELECT count(*) FROM t;\n", result="42\n")
+        proc, evidence = self._run(
+            'sql_unit u01-identity "$SQL_DIR/u01-identity.sql"\n'
+            ': > "$WRITE_MARKER"\n'
+            'sql_unit u02-after "$SQL_DIR/u02-after.sql"\n'
+        )
+        self.assertEqual(proc.returncode, 3, proc.stderr)  # the client's exit code
+        self.assertFalse(self.marker.exists(), "write action ran after a failed unit")
+        self.assertFalse((evidence / "u02-after").exists(), "a later unit ran after a failure")
+        self.assertEqual(self._unit_file(evidence, "u01-identity", "exit_code"), "3\n")
+        self.assertIn('column "no_such_column" does not exist',
+                      self._unit_file(evidence, "u01-identity", "stderr"))
+        calls = self._standin_calls()
+        self.assertEqual(len(calls), 1, calls)
+        self.assertEqual(calls[0]["executed"], [], "statements after the failing one ran")
+
+    def test_on_error_stop_is_mandatory_and_stops_the_client_at_the_first_error(self) -> None:
+        for fragment in ("-X", "-v ON_ERROR_STOP=1", "-At"):
+            self.assertIn(fragment, self._block(REFERENCE_FORM_MARKER))
+        sql = self._sql("u01-identity.sql",
+                        "SELECT no_such_column FROM identity;\nSELECT current_database();\n",
+                        result="example_db\n", fail="no_such_column")
+
+        def direct(*flags: str) -> subprocess.CompletedProcess[str]:
+            return subprocess.run(
+                [sys.executable, str(self.standin), "-X", *flags, "-At", "-f", str(sql)],
+                capture_output=True, text=True, errors="replace", timeout=60,
+                env={**os.environ, "STANDIN_LOG": str(self.log)},
+            )
+
+        # Negative control: without ON_ERROR_STOP the error is reported, later
+        # statements still run and the client exits zero.
+        masked = direct()
+        self.assertEqual(masked.returncode, 0, masked.stderr)
+        self.assertIn("example_db", masked.stdout)
+        self.assertIn("ERROR", masked.stderr)
+        self.assertEqual(self._standin_calls()[-1]["executed"], ["SELECT current_database()"])
+        stopped = direct("-v", "ON_ERROR_STOP=1")
+        self.assertEqual(stopped.returncode, 3, stopped.stderr)
+        self.assertEqual(stopped.stdout, "")
+        self.assertEqual(self._standin_calls()[-1]["executed"], [])
+
+    # --- acceptance 2: tee success does not mask the client failure ------------
+
+    def test_client_failure_behind_a_successful_tee_keeps_the_client_exit_code(self) -> None:
+        self._sql("u01-identity.sql", "SELECT no_such_column FROM identity;\n", fail="no_such_column")
+        closed, evidence = self._run(
+            'sql_unit u01-identity "$SQL_DIR/u01-identity.sql"\n: > "$WRITE_MARKER"\n',
+            label="closed",
+        )
+        self.assertEqual(closed.returncode, 3, closed.stderr)  # tee exited zero; the client did not
+        self.assertFalse(self.marker.exists())
+        self.assertTrue((evidence / "u01-identity" / "stdout").exists(), "tee wrote no stdout evidence")
+        self.assertIn('column "no_such_column" does not exist',
+                      self._unit_file(evidence, "u01-identity", "stderr"))
+        # Negative control: same client behind the same tee without pipefail.
+        control, control_evidence = self._run(
+            'rc=0; dir="$EVIDENCE_ROOT/control"\n'
+            'mkdir -p -- "$EVIDENCE_ROOT" && mkdir -- "$dir"\n'
+            '( set +o pipefail; "${SQL_CLIENT[@]}" -X -v ON_ERROR_STOP=1 -At '
+            '-f "$SQL_DIR/u01-identity.sql" 2> "$dir/stderr" | tee "$dir/stdout" ) || rc=$?\n'
+            'printf \'%s\\n\' "$rc" > "$dir/exit_code"\n'
+            ': > "$WRITE_MARKER"\n',
+            label="control",
+        )
+        self.assertEqual(control.returncode, 0, control.stderr)
+        self.assertEqual(self._unit_file(control_evidence, "control", "exit_code"), "0\n")
+        self.assertIn("ERROR", self._unit_file(control_evidence, "control", "stderr"))
+        self.assertTrue(self.marker.exists(), "without pipefail the masked failure lets the run go on")
+
+    # --- acceptance 3: evidence is bound per unit and never overwritten --------
+
+    def test_unit_evidence_binds_command_streams_exit_code_and_hashes(self) -> None:
+        sql = self._sql("u01-before.sql", "SELECT count(*) FROM t;\n", result="42\n")
+        proc, evidence = self._run(
+            'sql_unit u01-before "$SQL_DIR/u01-before.sql"\n: > "$WRITE_MARKER"\n'
+        )
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertTrue(self.marker.exists())
+        unit = evidence / "u01-before"
+        self.assertEqual(sorted(p.name for p in unit.iterdir()),
+                         ["command", "exit_code", "sha256sums", "stderr", "stdout"])
+        self.assertEqual((unit / "exit_code").read_text(encoding="utf-8"), "0\n")
+        self.assertEqual((unit / "stdout").read_text(encoding="utf-8"), "42\n")
+        self.assertEqual((unit / "stderr").read_text(encoding="utf-8"), "")
+        command = (unit / "command").read_text(encoding="utf-8")
+        self.assertIn("-v ON_ERROR_STOP=1", command)
+        self.assertIn(str(sql), command)
+        listed: dict[str, str] = {}
+        for line in (unit / "sha256sums").read_text(encoding="utf-8").splitlines():
+            digest, name = line.split(None, 1)
+            listed[name.strip()] = digest
+        self.assertEqual(sorted(listed), ["command", "exit_code", "stderr", "stdout"])
+        for name, digest in listed.items():
+            self.assertEqual(
+                hashlib.sha256((unit / name).read_bytes()).hexdigest(), digest, name
+            )
+
+    def test_failed_evidence_is_not_overwritten_by_a_repeated_unit(self) -> None:
+        self._sql("u01-identity.sql", "SELECT no_such_column FROM identity;\n", fail="no_such_column")
+        self._sql("u01-identity-corrected.sql", "SELECT 1;\n", result="1\n")
+        self._sql("u02-sibling.sql", "SELECT count(*) FROM t;\n", result="42\n")
+        first, evidence = self._run(
+            'sql_unit u01-identity "$SQL_DIR/u01-identity.sql" '
+            '|| printf \'%s\\n\' "$?" > "$WRITE_MARKER"\n'
+        )
+        self.assertEqual(first.returncode, 0, first.stderr)
+        self.assertEqual(self.marker.read_text(encoding="utf-8"), "3\n")
+        self.assertEqual(self._unit_file(evidence, "u01-identity", "exit_code"), "3\n")
+        before = {k: v for k, v in self._tree_hashes(evidence).items() if k.startswith("u01-identity")}
+        # Same unit identifier, corrected SQL: must be refused, not run.
+        second, _ = self._run(
+            'sql_unit u01-identity "$SQL_DIR/u01-identity-corrected.sql"\n'
+        )
+        self.assertEqual(second.returncode, 78, second.stderr)  # 78 = unit directory already exists
+        self.assertEqual(self._tree_hashes(evidence), before, "failed evidence was changed")
+        self.assertEqual(len(self._standin_calls()), 1, "the client ran again for the same unit")
+        # The refusal is unit-specific: a different unit in the same evidence root still runs.
+        sibling, _ = self._run('sql_unit u02-sibling "$SQL_DIR/u02-sibling.sql"\n')
+        self.assertEqual(sibling.returncode, 0, sibling.stderr)
+        self.assertEqual(self._unit_file(evidence, "u02-sibling", "exit_code"), "0\n")
+        after = self._tree_hashes(evidence)
+        self.assertEqual(
+            {k: v for k, v in after.items() if k.startswith("u01-identity")}, before,
+            "refused unit evidence changed while a sibling unit ran",
+        )
+
+    # --- acceptance 4-6: sequence present / absent / unknown --------------------
+
+    def test_sequence_present_passes_at_or_above_the_floor(self) -> None:
+        for label, value in (("above", "250\n"), ("at", "100\n")):
+            with self.subTest(case=label):
+                self._new_sandbox()
+                self._sequence_fixtures(assoc="public.example_id_seq\n", value=value)
+                proc, evidence = self._run(self._sequence_body(floor="100"), label=label)
+                self.assertEqual(proc.returncode, 0, proc.stderr)
+                self.assertTrue(self.marker.exists())
+                self.assertEqual(self._unit_file(evidence, "s1-seq-assoc", "sequence_state"), "present\n")
+                self.assertEqual(
+                    self._unit_file(evidence, "s1-seq-assoc", "sequence_name"),
+                    "public.example_id_seq\n",
+                )
+                self.assertEqual(self._unit_file(evidence, "s2-seq-value", "sequence_floor"), "passed\n")
+
+    def test_sequence_present_below_the_floor_fails_and_stops(self) -> None:
+        self._sequence_fixtures(assoc="public.example_id_seq\n", value="90\n")
+        proc, evidence = self._run(self._sequence_body(floor="100"))
+        self.assertNotEqual(proc.returncode, 0, "a value below the floor must fail")
+        self.assertFalse(self.marker.exists())
+        self.assertEqual(self._unit_file(evidence, "s2-seq-value", "sequence_floor"), "below-floor\n")
+
+    def test_sequence_absent_records_not_applicable_without_write_sql(self) -> None:
+        self._sequence_fixtures(assoc="\n")
+        proc, evidence = self._run(self._sequence_body())
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertTrue(self.marker.exists())
+        self.assertEqual(self._unit_file(evidence, "s1-seq-assoc", "sequence_state"),
+                         "absent\nnot-applicable\n")
+        self.assertEqual([p.name for p in evidence.iterdir()], ["s1-seq-assoc"],
+                         "no value query or repair SQL may follow an absent association")
+        calls = self._standin_calls()
+        self.assertEqual([Path(c["sql_file"]).name for c in calls], ["seq-assoc.sql"])
+        for statement in (stmt for call in calls for stmt in call["executed"]):
+            lowered = statement.lower()
+            for token in WRITE_SQL_TOKENS:
+                self.assertNotIn(token, lowered, statement)
+
+    def test_sequence_unknown_is_blocked_and_never_recorded_as_absent(self) -> None:
+        cases: dict[str, dict[str, Any]] = {
+            "permission-denied": {
+                "fail": "pg_get_serial_sequence",
+                "stderr": "permission denied for function pg_get_serial_sequence",
+                "code": 3,
+            },
+            "zero-rows": {"assoc": ""},
+            "two-rows": {"assoc": "public.a_seq\npublic.b_seq\n"},
+        }
+        for label, spec in cases.items():
+            with self.subTest(case=label):
+                self._new_sandbox()
+                self._sequence_fixtures(value="250\n", **spec)
+                proc, evidence = self._run(self._sequence_body())
+                self.assertNotEqual(proc.returncode, 0, "an unknown association must stop the run")
+                self.assertFalse(self.marker.exists())
+                code, state = self._sequence_state_of(evidence / "s1-seq-assoc")
+                self.assertNotEqual(code, 0)
+                self.assertEqual(state, "unknown\n")
+                self.assertNotIn("absent", state)
+                self.assertNotIn("not-applicable", state)
+                self.assertFalse((evidence / "s2-seq-value").exists(), "a value query ran")
+        with self.subTest(case="unreadable-value"):
+            self._new_sandbox()
+            self._sequence_fixtures(assoc="public.example_id_seq\n", value="not-a-number\n")
+            proc, evidence = self._run(self._sequence_body())
+            self.assertNotEqual(proc.returncode, 0)
+            self.assertFalse(self.marker.exists())
+            self.assertEqual(self._unit_file(evidence, "s1-seq-assoc", "sequence_state"), "present\n")
+            self.assertEqual(self._unit_file(evidence, "s2-seq-value", "sequence_floor"), "unknown\n")
+
+    # --- existing return fields can carry the evidence --------------------------
+
+    def test_stand_in_run_fits_the_existing_return_fields(self) -> None:
+        self._sql("u01-before.sql", "SELECT count(*) FROM t;\n", result="42\n")
+        self._sql("u02-after.sql", "SELECT no_such_column FROM effects;\n", fail="no_such_column")
+        self._sql("seq-assoc.sql", "SELECT pg_get_serial_sequence('<table>', '<column>');\n",
+                  fail="pg_get_serial_sequence",
+                  stderr="permission denied for function pg_get_serial_sequence")
+        # "|| true" keeps the driver running past failed units on purpose: this harness
+        # assembles evidence for a failed-phase ledger. The protocol's rule for a real
+        # run is to stop at the first failed unit (covered by the tests above).
+        proc, evidence = self._run(
+            'sql_unit u01-before "$SQL_DIR/u01-before.sql"\n'
+            ': > "$WRITE_MARKER"\n'
+            'sql_unit u02-after "$SQL_DIR/u02-after.sql" || true\n'
+            'sql_unit s1-seq-assoc "$SQL_DIR/seq-assoc.sql" || true\n'
+        )
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        compat = self.compat
+        resource_id = compat.AUTHORIZED_DEV_DB_RESOURCE_ID
+        # The shared validator rejects some words in command text; make sure the
+        # test environment itself does not put one there.
+        for token in getattr(compat, "_AUTHORIZED_DEV_DB_DENIED_TEXT_TOKENS", ()):
+            self.assertNotIn(token, (str(self.root) + sys.executable).lower(), token)
+        commands: list[dict[str, Any]] = []
+        observations: list[dict[str, Any]] = []
+        evidence_hashes: list[dict[str, Any]] = []
+        units = (("u01-before", "before", None), ("u02-after", "after", None),
+                 ("s1-seq-assoc", "after", "unknown"))
+        for unit, phase, applicability in units:
+            directory = evidence / unit
+            exit_code = int((directory / "exit_code").read_text(encoding="utf-8"))
+            commands.append({
+                "command": (directory / "command").read_text(encoding="utf-8").strip(),
+                "identity": "stand-in read-only role",
+                "resource_id": resource_id,
+                "exit_code": exit_code,
+                "unit": unit,
+            })
+            observation: dict[str, Any] = {
+                "resource_id": resource_id, "phase": phase, "unit": unit, "exit_code": exit_code,
+            }
+            if applicability is not None:
+                observation["sequence_applicability"] = applicability
+            observations.append(observation)
+            for name in ("command", "stdout", "stderr", "exit_code"):
+                evidence_hashes.append({
+                    "algorithm": "sha256",
+                    "value": hashlib.sha256((directory / name).read_bytes()).hexdigest(),
+                    "path": str(directory / name),
+                    "unit": unit,
+                    "kind": name,
+                })
+        self.assertEqual([c["exit_code"] for c in commands], [0, 3, 3])
+        ledger = {
+            "result": "failed",
+            "consumption_point": "first-side-effect",
+            "package_authorization": "stand-in package authorization",
+            "target_db": {
+                "cluster": compat.AUTHORIZED_DEV_DB_CLUSTER,
+                "database": compat.AUTHORIZED_DEV_DB_NAME,
+                "environment": compat.AUTHORIZED_DEV_DB_ENVIRONMENT,
+                "identity": "stand-in database identity",
+            },
+            "applied_migrations": [{
+                "version": compat.AUTHORIZED_DEV_DB_MIGRATION_VERSION,
+                "direction": compat.AUTHORIZED_DEV_DB_MIGRATION_DIRECTION,
+                "command": "stand-in migration command",
+                "identity": "stand-in migration identity",
+                "exit_code": 0,
+            }],
+            "resources": [{"resource_id": resource_id, "identity": "stand-in database identity"}],
+            "commands": commands,
+            "effects": [{
+                "resource_id": resource_id,
+                "operation": compat.AUTHORIZED_DEV_DB_EFFECT_OPERATIONS[0],
+                "target": resource_id + ".<table>",
+                "identity": "stand-in migration identity",
+            }],
+            "observations": observations,
+            "cleanup": {"status": "not-required"},
+            "findings": ["stand-in: an after-phase read-only unit failed; sequence association unknown"],
+            "evidence_hashes": evidence_hashes,
+            "limits": {"stand_in": True},
+            "protected_surfaces": [{"surface": "stand-in surface", "comparison": "untouched"}],
+        }
+        ret = {
+            "execution_mode": compat.AUTHORIZED_DEV_DB_VERIFICATION_MODE,
+            "executor_protocol_version": compat.AUTHORIZED_DEV_DB_VERIFICATION_PROTOCOL_VERSION,
+            "package_consumed": True,
+            "pushed": False,
+            "changes": [],
+            "authorized_dev_db_verification": ledger,
+        }
+        self.assertEqual(compat.authorized_dev_db_verification_return_violations(ret), [])
+        # Only existing ledger fields are used, with the shared schema's vocabularies.
+        props = self.ledger_schema
+        self.assertTrue(set(ledger) <= set(props), set(ledger) - set(props))
+        self.assertIn(ledger["result"], props["result"]["enum"])
+        self.assertIn(ledger["consumption_point"], props["consumption_point"]["enum"])
+        self.assertIn("not-required", props["cleanup"]["properties"]["status"]["enum"])
+        self.assertIn("untouched", props["protected_surfaces"]["items"]["properties"]["comparison"]["enum"])
+        self.assertIn("sha256", props["evidence_hashes"]["items"]["properties"]["algorithm"]["enum"])
+        self.assertEqual(
+            sorted({o["phase"] for o in observations}),
+            sorted(props["observations"]["items"]["properties"]["phase"]["enum"]),
+        )
 
 
 if __name__ == "__main__":

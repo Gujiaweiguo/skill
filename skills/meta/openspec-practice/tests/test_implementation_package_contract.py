@@ -36,6 +36,7 @@ ROW_AUTO = "autonomous-batch"
 ROW_PLAN = "plan-and-apply"
 ROW_ROV = "read-only-verification"
 ROW_CV = "controlled-verification"
+ROW_ADB = "authorized-dev-db-verification"
 ROW_UNKNOWN = "未知/null/畸形"
 
 COL_DEFAULT = "缺省"
@@ -78,6 +79,13 @@ MATRIX_VERDICTS = {
         COL_UNKNOWN: "拒绝",
     },
     ROW_CV: {
+        COL_DEFAULT: "拒绝",
+        COL_CONSUME: "拒绝",
+        COL_CREATE: "拒绝",
+        COL_NONE: "合法",
+        COL_UNKNOWN: "拒绝",
+    },
+    ROW_ADB: {
         COL_DEFAULT: "拒绝",
         COL_CONSUME: "拒绝",
         COL_CREATE: "拒绝",
@@ -130,7 +138,7 @@ class ImplementationPackageContractTest(unittest.TestCase):
 
     # --- 1) matrix shape -------------------------------------------------
 
-    def test_matrix_has_six_rows_and_five_policy_columns(self) -> None:
+    def test_matrix_has_seven_rows_and_five_policy_columns(self) -> None:
         header, body = parse_matrix(self.doc)
         self.assertEqual(
             [c.strip() for c in header[1:]],
@@ -144,6 +152,7 @@ class ImplementationPackageContractTest(unittest.TestCase):
                 "`plan-and-apply`",
                 "`read-only-verification`",
                 "`controlled-verification`",
+                "`authorized-dev-db-verification`",
                 ROW_UNKNOWN,
             ],
         )
@@ -158,6 +167,7 @@ class ImplementationPackageContractTest(unittest.TestCase):
             ROW_PLAN: body["`plan-and-apply`"],
             ROW_ROV: body["`read-only-verification`"],
             ROW_CV: body["`controlled-verification`"],
+            ROW_ADB: body["`authorized-dev-db-verification`"],
             ROW_UNKNOWN: body[ROW_UNKNOWN],
         }
         cols = {

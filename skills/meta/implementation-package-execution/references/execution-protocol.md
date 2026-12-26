@@ -1,6 +1,6 @@
 # 执行协议（implementation-package-execution）
 
-> 契约权威：`skills/meta/openspec-practice/references/implementation-package.md`（v1.4+；执行模式与 change 策略按 v2.0，read-only-verification 分支、mode×policy 矩阵与版本三分按 v2.1，controlled-verification 受控核验分支按 v2.3「受控核验包」）。本文件是项目仓侧执行协议的展开，不复制契约正文；两者矛盾时以契约为准。
+> 契约权威：`skills/meta/openspec-practice/references/implementation-package.md`（v1.4+；执行模式与 change 策略按 v2.0，read-only-verification 分支、mode×policy 矩阵与版本三分按 v2.1，controlled-verification 受控核验分支按 v2.3「受控核验包」，授权开发库只读 SQL 逐语句 fail-closed 与 sequence 条件式核验按 v2.5，授权开发库消费点统一与「已消费、迁移未启动」回执分支按 v2.6）。本文件是项目仓侧执行协议的展开，不复制契约正文；两者矛盾时以契约为准。
 >
 > **本执行器支持的 `executor_protocol_version` 集合**：`controlled-verification/1`、`authorized-dev-db-verification/1`。`controlled-verification/1` 与回执侧共享校验 `implementation_return_compat.SUPPORTED_EXECUTOR_PROTOCOL_VERSIONS` 对齐；`authorized-dev-db-verification/1` 也须与回执侧共享校验器支持集合对齐；两种模式分别使用各自固定常量校验，不相互接受。升级须同步本文件与 SKILL.md。任一模式的包声明版本缺失、非字符串或不在支持集，或 `execution_mode` 未知/null/畸形 → 在**任何带副作用命令执行前、任何数据库连接前** fail closed，不落回任何默认分支。
 
@@ -28,11 +28,12 @@
      ⑤ 既有数据保全：包体声明保留全部既有数据（dev 共享库非 disposable，**禁止任何 isolated/disposable 表述或判定**）；
      ⑥ 禁面确认：不触 prod / mobile / 其他任何 DB；无产品代码/测试修改、无 OpenSpec 创建/apply、无 commit/archive/spec-sync/push、无 docs 写入；
      ⑦ 命令形态：仅执行本仓**既有 dbops migration 命令**（自读确认其存在与形态，不新造命令、不走 ad-hoc SQL）；
-     ⑧ 观测计划：before/after 均为只读取证；after 含权限级 UI/API walkthrough（只核验权限面，不做功能实施声明）；
+     ⑧ 观测计划：before/after 均为只读取证，且按**只读核验单元**逐项登记 SQL、客户端错误闭锁设置（`psql` 为 `ON_ERROR_STOP` 等效）与 pipeline 失败传播设置（`pipefail` 等效）、证据文件布局及 sequence 下限检查的适用条件（声明缺失或与 §3 闭锁属性相悖 → 拒绝）；after 含权限级 UI/API walkthrough（只核验权限面，不做功能实施声明）；
      ⑨ 停止条件明确：任何失败或未知漂移 → 立即停止，**无自动回滚**，保全证据回呼。
      B 段（运行态，经首次申报的只读 preflight 连接；消费点 = 首个 DB command 开始，此前 A 段被拒的包零连接、保持未消费）——
      ⑩ 连接后先核验**实际 DB 身份**即 `postgres-shared` 上的 `lnkcre_dev`（dev 环境）：不匹配 → **立即断开、不运行迁移**，按 §4 回呼如实报 blocked；
      ⑪ 随后只读读取 migration version 与数据前置条件：当前迁移版本**精确为 `000351`**（任何其他版本、缺失或不可判定 → 包已 consumed（preflight 连接已计入消费点）、如实报 failed/blocked、**禁止 retry**，不自动推进、不改版本）。
+     ⑫ 此后每个只读核验单元按 §3「只读 SQL 单元闭锁」与「sequence 条件式核验」执行：任一单元 SQL 失败、解析失败、断言失败或 sequence 关联未知 → 立即停止，后续单元、迁移命令与 walkthrough 均不执行，单元证据原样保全（包已消费，不得重跑）。
 ```
 
 任何一项无法勾选 → 停在 preflight，输出缺口，不进入执行。
@@ -140,12 +141,87 @@ preflight 通过后、首个写动作前，必须输出一次：
 
 - **静态 envelope 检查（零连接）**：§1 第 13 项 A 段任一不满足 → 零连接拒绝（包保持未消费）。
 - **首次申报的只读 preflight 连接（消费点）**：消费点 = 首个 DB command 开始，即该 preflight 连接。连接后先核验实际 DB 身份即 `postgres-shared` 上的 `lnkcre_dev`（dev 环境）：身份不匹配 → **立即断开、不运行迁移**，按 §4 如实报 blocked；身份匹配后只读读取 migration version 与数据前置条件：当前迁移版本必须精确为 `000351`——任何其他版本、缺失或不可判定 → 包已 consumed、如实报 failed/blocked、**禁止 retry**，不自动推进、不改版本。
-- **before 只读取证**：对受影响对象做只读快照（版本、结构、受影响行计数），不做任何写动作。
+- **before 只读取证**：对受影响对象做只读快照（版本、结构、受影响行计数），不做任何写动作；逐单元按下方「只读 SQL 单元闭锁」执行。
 - **唯一写动作**：仅执行本仓既有 dbops migration 命令，把 `000352` 向 UP 推进一次；不执行任何其他 SQL、其他迁移、DOWN/回滚/cleanup/reset/drop/truncate。
-- **after 只读取证 + walkthrough**：迁移完成后只读复核版本与受影响面，并做**权限级** UI/API walkthrough（只核验权限面表现，不产出功能实施声明）。
+- **after 只读取证 + walkthrough**：迁移完成后只读复核版本与受影响面（同样逐单元闭锁：任一单元失败即停，不做 walkthrough），并做**权限级** UI/API walkthrough（只核验权限面表现，不产出功能实施声明）。
 - **一次性消费点 = 首个 DB command 开始（即只读 preflight 连接）**：一旦首个数据库命令开始执行，无论成败（含身份不匹配、版本漂移）均不得重试重跑；仅 A 段静态检查被拒的包保持未消费。
-- **失败/未知漂移即停，无自动回滚**：任何失败、版本漂移、效果计数与申报不符或未知状态 → 立即停止、保全证据、按 §4 如实报 blocked/failed；**不自动执行回滚**，不做任何补救性写动作。
+- **失败/未知漂移即停，无自动回滚**：任何失败（含任一只读 SQL 单元失败、sequence 关联未知）、版本漂移、效果计数与申报不符或未知状态 → 立即停止、保全证据、按 §4 如实报 blocked/failed；**不自动执行回滚**，不做任何补救性写动作。
 - **审计并保全**：记录实际受影响计数（affected counts）并保全数据——全部既有数据保留，cleanup 记 `not-required`，不得出现 isolated/disposable 表述。
+- **只读 SQL 单元闭锁（fail closed，契约 v2.5）**：身份核验、版本读取、before/after 快照、效果断言与 sequence 关联/取值查询逐单元执行并留证。任一单元出现 SQL statement 错误、输出解析失败或断言失败 → 该单元 failed/blocked，核验命令整体非零结束，**立即停止**：后续单元、唯一迁移命令与 walkthrough 均不执行；包已消费不得重跑，不以修正后重跑覆盖原失败证据，无自动回滚或补偿。等效实现必须同时满足五项闭锁属性：
+  ① **客户端错误闭锁**——`psql` 启用 `ON_ERROR_STOP` 等效设置（并 `-X` 跳过 psqlrc）：任一 statement 出错立即非零退出，不继续执行后续 statement；
+  ② **管道失败传播**——输出经 pipeline（`tee`、重定向）捕获时启用 `pipefail` 等效设置并保留原始客户端退出码；`tee` 或管道末端命令的成功不得覆盖客户端非零退出；
+  ③ **不推断成功**——不得以末条语句状态、空输出、「未报错」或外层 shell 成功判定单元成功，单元成败只看其客户端退出码与断言结果；
+  ④ **证据按单元绑定**——每单元独立目录保存 `command` / `stdout` / `stderr` / `exit_code` / `sha256sums`，单元目录已存在即拒绝运行，不覆盖既有证据（含失败证据）；
+  ⑤ **调用纪律**——以 `set -euo pipefail` 按申报顺序串行调用，任一单元非零即终止。
+  连接前可做离线语法检查，但它不替代 B 段身份核验、只读前置条件与运行时客户端错误闭锁；闭锁要求不扩大查询范围，不新增 DB 权限或连接目标，不授予写 SQL。
+
+  参考命令形态（可直接复制；占位值按包体逐字登记替换，等价实现须满足同一闭锁属性；口令、密钥等机密走包内既有凭据通道，不得写进 `SQL_CLIENT` 参数或任何证据文件，连接标识 host / port / user / database 按本形态记入 `command` 证据）：
+
+```bash
+# 只读 SQL 核验单元参考命令形态（契约 v2.5）。占位值按包体逐字登记替换；等价实现须满足同一闭锁属性。
+EVIDENCE_ROOT='<证据目录>'                    # 本次执行唯一；单元目录 = $EVIDENCE_ROOT/<unit-id>
+SQL_DIR='<只读 SQL 目录>'                     # 包内逐字登记的只读 SQL 文件所在目录
+SQL_CLIENT=(psql -h '<host>' -p '<port>' -U '<user>' -d '<database>')   # 只读连接身份与参数；口令/密钥等机密不得写进参数或证据
+
+sql_unit() {                              # $1 = 单元 ID（全局唯一，不得复用）；$2 = 包内登记的只读 SQL 文件
+  local unit=$1 sql=$2 rc=0
+  local dir="$EVIDENCE_ROOT/$unit"
+  mkdir -p -- "$EVIDENCE_ROOT" || return 77                       # 证据根目录无法建立（权限、空间等）→ 停止
+  [ -e "$dir" ] && return 78                                      # 单元目录已存在 = 已运行过：拒绝覆盖既有证据（含失败证据）
+  mkdir -- "$dir" || return 77
+  printf '%s\n' "${SQL_CLIENT[*]} -X -v ON_ERROR_STOP=1 -At -f \"$sql\"" > "$dir/command"
+  ( set -o pipefail                       # 管道内客户端失败必须传播：tee 的成功不得覆盖客户端退出码
+    "${SQL_CLIENT[@]}" -X -v ON_ERROR_STOP=1 -At -f "$sql" 2> "$dir/stderr" | tee "$dir/stdout"
+  ) || rc=$?                              # -X 跳过 psqlrc；-v ON_ERROR_STOP=1 首个 statement 出错即非零退出；-At 仅元组行（NULL 为空行）
+  printf '%s\n' "$rc" > "$dir/exit_code"
+  ( cd -- "$dir" && sha256sum -- command stdout stderr exit_code > sha256sums )
+  return "$rc"                            # 非零 = 该单元 failed：调用方立即停止后续单元与全部写动作
+}
+
+unit_value() {                            # $1 = 单元目录；客户端成功且输出恰为一行时打印该行，否则非零退出
+  local dir=$1 rc
+  rc=$(cat -- "$dir/exit_code" 2>/dev/null) && [ "$rc" = 0 ] && [ "$(grep -c '' -- "$dir/stdout" 2>/dev/null)" = 1 ] || return 1
+  tr -d '\r\n' < "$dir/stdout"
+}
+
+sequence_state() {                        # $1 = sequence 关联查询单元目录 → present / absent / unknown 写入 <dir>/sequence_state
+  local dir=$1 value
+  if ! value=$(unit_value "$dir"); then printf 'unknown\n' > "$dir/sequence_state"; return 1; fi     # 查询失败/权限不足/零行/多行 → 不得按 absent
+  if [ -n "$value" ]; then printf 'present\n' > "$dir/sequence_state"; printf '%s\n' "$value" > "$dir/sequence_name"
+  else printf 'absent\n' > "$dir/sequence_state"; fi                                                # 唯一空行 = NULL = 无关联 sequence
+}
+
+sequence_floor() {                        # $1 = sequence 取值单元目录；$2 = 包内明确的下限（非负整数）
+  local dir=$1 floor=$2 value
+  [[ "$floor" =~ ^[0-9]+$ ]] || { printf 'invalid-floor\n' > "$dir/sequence_floor"; return 2; }
+  if ! value=$(unit_value "$dir") || [[ ! "$value" =~ ^[0-9]+$ ]]; then printf 'unknown\n' > "$dir/sequence_floor"; return 1; fi   # 取值失败/无法解析 → 不推断通过
+  if [ "$value" -ge "$floor" ]; then printf 'passed\n' > "$dir/sequence_floor"
+  else printf 'below-floor\n' > "$dir/sequence_floor"; return 1; fi                                              # 低于下限 → failed，立即停止
+}
+```
+
+- **sequence 条件式核验（契约 v2.5）**：任何 sequence 下限要求先以只读关联查询判定，再按三态处置；`not-applicable` 仅在关联查询成功且明确无关联时成立。
+
+  | 关联查询单元的结果 | 判定 | 处置 |
+  |---|---|---|
+  | 客户端退出 0，输出恰为一行且非空 | present（存在关联 sequence） | 执行只读取值单元并按包内明确下限核验：取值 ≥ 下限 → 通过；低于下限 → failed，立即停止 |
+  | 客户端退出 0，输出恰为一空行（NULL） | absent（无关联 sequence） | 记录 `not-applicable` 与查询值/依据；不运行 `setval`、建序列、DDL 或任何修复 SQL |
+  | 客户端非零（含权限不足）、零行、多行、证据缺失或取值非整数 | unknown | failed/blocked 并立即停止；不得按 absent 处理，不得推断通过 |
+
+  调用形态（接在参考命令形态之后；unknown 非零即停，不归并为 absent）：
+
+```bash
+# sequence 条件式核验调用形态：present → 核验下限；absent → 只记 not-applicable；unknown → 非零即停（不归并为 absent）
+sql_unit s1-seq-assoc "$SQL_DIR/seq-assoc.sql"                 # 包内登记的只读关联查询，如 pg_get_serial_sequence('<table>', '<column>')
+sequence_state "$EVIDENCE_ROOT/s1-seq-assoc"
+case "$(cat "$EVIDENCE_ROOT/s1-seq-assoc/sequence_state")" in
+  present) sql_unit s2-seq-value "$SQL_DIR/seq-value.sql"; sequence_floor "$EVIDENCE_ROOT/s2-seq-value" '<下限>' ;;
+  absent)  printf 'not-applicable\n' >> "$EVIDENCE_ROOT/s1-seq-assoc/sequence_state" ;;   # 只记录；不运行 setval / DDL / 修复 SQL
+  *)       printf 'unexpected sequence_state; stop\n' >&2; exit 1 ;;                         # 防御分支：任何非预期状态一律停止
+esac
+```
+
+  三态结果与依据（查询输出、客户端退出码、证据路径与哈希）按 §5 记入回执。
 
 **实现模式执行循环**（原文，仅上述两模式及缺省解释适用）：
 
@@ -182,7 +258,8 @@ preflight 通过后、首个写动作前，必须输出一次：
 - [ ] changes[] 每 change 含 s6_rows / feature_commits / verification_sha / gates；plan-and-apply / create-or-consume 包还须含 phase_record（created / planned / validated / implemented，未发生阶段如实 skipped）
 - [ ] read-only-verification 包的回执分支（最小显式字段见契约 v2.1 约束 7）：`execution_mode: "read-only-verification"`、`changes=[]` + 空集原因、核验范围与限度、findings（字符串 + 证据锚点：命令/路径/revision）、`schema_version: "1.0"`、初始 `review_status: "pending"`；引用的 gate/test 结论必须归因于抄录来源（archived evidence），不得伪称核验会话自身运行；不得伪造 feature commit / archive path / 已运行测试；`package_consumed` 语义与执行包一致（核验完成发射完整回执时置 true，空桩保持 false）；交付只落包内授权的本地回执路径——该路径在 docs 仓时仅在会话内交付内容、绝不写入
 - [ ] controlled-verification 包的回执分支（模式专属核验形态，字段与规则同回执校验器 `implementation_return_compat.controlled_verification_return_violations`）：顶层 `executor_protocol_version`（∈ 本执行器支持集）+ `execution_mode: "controlled-verification"` + `controlled_verification` 台账 + `changes=[]`。台账必填：`result`（blocked/passed/failed/partial）、`consumption_point`（preflight-blocked/first-side-effect/runtime-start）、`resources`、`commands`、`effects`、`observations`、`cleanup`（`status`：not-required/succeeded/failed/partial/skipped）、`findings`、`evidence_hashes`、`limits`、`protected_surfaces`；`deviations` 可选；`blocking_stage` 在 `consumption_point: preflight-blocked` 时必填。`resources` 每条须记录 `resource_id`、`isolated: true`、`disposable: true`（缺失或 false 视为无法证明可弃置且隔离，回执校验不通过）。一致性：`preflight-blocked` ⇒ `package_consumed=false` + `result=blocked` + `blocking_stage` 必填 + `effects` 为空（`commands` 可列出只读 preflight 命令）；`first-side-effect` / `runtime-start` ⇒ `package_consumed=true`。每条 `effect` 必须归属 `resources` 中已声明资源；`target` 不得通配/无界、不得命中受保护面；不得出现 commit/push/archive/spec-sync/apply 操作；`pushed` 不得为 true；`changes` 非空、顶层 `archive_commit` 为提交号、逐 change 携带 feature commit/phase_record 均属违约。findings 不向后续包授予任何权限
-- [ ] authorized-dev-db-verification 包的回执分支（专属形态，`authorized_dev_db_verification`）：顶层 `executor_protocol_version: "authorized-dev-db-verification/1"` + `execution_mode: "authorized-dev-db-verification"` + `authorized_dev_db_verification` 台账 + `changes=[]`。台账必填：`command`（实际执行的 dbops migration 命令）、`resource_identity`（cluster `postgres-shared` / DB `lnkcre_dev` / environment dev，实际核验值）、`migration`（direction: UP，version: 000352，含 before 版本 000351）、`effects`（实际受影响计数审计，逐项记录实际 affected counts 并注明数据已保留）、`before_observations` / `after_observations`（只读取证摘要与证据锚点）、`walkthrough`（权限级 UI/API walkthrough 结果）、`cleanup`（`status: "not-required"`，注明数据保留）、`evidence_hashes`、`protected_surfaces`（dev 共享库既有数据、prod/mobile/其他 DB、仓内代码/OpenSpec/提交面）。**禁止**：任何 feature commit / archive path / apply / phase_record / 实施声明（`changes` 非空、`archive_commit` 为提交号均属违约）；**禁止**任何 `isolated` / `disposable` 表述或判定（dev 共享库不满足该语义，出现即回执不合规）；`pushed` 不得为 true。一次性消费：首个 DB command（即申报的只读 preflight 连接）开始后无论成败/身份不匹配/版本漂移 `package_consumed=true` 不得重跑；A 段静态检查被拒（§1 第 13 项 A 段未过，零连接）→ `package_consumed=false` + `result: blocked` + `blocking_stage` 必填。失败/未知漂移（含 B 段版本非 `000351`、身份不匹配）如实报 `failed`/`blocked`，不得伪称 passed。该专属分支须通过共享回执校验器的严格校验；发射前实际运行并记录退出码，协议级违约返回 `1`，运行性问题返回 `2`，仅退出码 `0` 可发射。不得绕过或以宽松自检替代
+- [ ] authorized-dev-db-verification 包的回执分支（专属形态，`authorized_dev_db_verification`）：顶层 `executor_protocol_version: "authorized-dev-db-verification/1"` + `execution_mode: "authorized-dev-db-verification"` + `authorized_dev_db_verification` 台账 + `changes=[]`。迁移已启动时登记：`command`（实际执行的 dbops migration 命令）、`resource_identity`（cluster `postgres-shared` / DB `lnkcre_dev` / environment dev，实际核验值）、`migration`（direction: UP，version: 000352，含 before 版本 000351）、`effects`（实际受影响计数审计，逐项记录实际 affected counts 并注明数据已保留）、`before_observations` / `after_observations`（只读取证摘要与证据锚点）、`walkthrough`（权限级 UI/API walkthrough 结果）、`cleanup`（`status: "not-required"`，注明数据保留）、`evidence_hashes`、`protected_surfaces`（dev 共享库既有数据、prod/mobile/其他 DB、仓内代码/OpenSpec/提交面）。**禁止**：任何 feature commit / archive path / apply / phase_record / 实施声明（`changes` 非空、`archive_commit` 为提交号均属违约）；**禁止**任何 `isolated` / `disposable` 表述或判定（dev 共享库不满足该语义，出现即回执不合规）；`pushed` 不得为 true。一次性消费（契约 v2.6 统一）：首个申报的 DB 命令（即只读 preflight 连接）开始后无论成败/身份不匹配/版本漂移 `package_consumed=true` 不得重跑，`consumption_point` 记 `first-db-command`（旧词表 `first-side-effect` / `runtime-start` 仅为既有回执保留，判定不变）；A 段静态检查被拒（§1 第 13 项 A 段未过，零连接）→ `package_consumed=false` + `result: blocked` + `blocking_stage` 必填。失败/未知漂移（含 B 段版本非 `000351`、身份不匹配）如实报 `failed`/`blocked`，不得伪称 passed。该专属分支须通过共享回执校验器的严格校验；发射前实际运行并记录退出码，协议级违约返回 `1`，运行性问题返回 `2`，仅退出码 `0` 可发射。不得绕过或以宽松自检替代。只读 SQL 单元证据逐单元登记（契约 v2.5）：`commands` 逐单元记录命令、身份与 `exit_code`；`evidence_hashes` 记录每单元 `command` / `stdout` / `stderr` / `exit_code` 文件的路径与 sha256；`observations` 记录各单元结果，sequence 关联以 `sequence_applicability: present | absent | unknown` 标注（仅 absent 记 `not-applicable`）；失败单元如实登记，不得被后续记录替换或省略
+- [ ] authorized-dev-db-verification 包的「已消费、迁移未启动」回执分支（契约 v2.6；共享校验 `implementation_return_compat.authorized_dev_db_verification_return_violations` 同口径）：迁移命令从未启动而停止（B 段身份不匹配、版本漂移、任一只读核验单元失败或 sequence 关联未知）时，另登记 `stop_stage`（停止阶段，封闭为 `db-identity-check` / `migration-version-precondition` / `before-snapshot`，与消费点分别登记），且 `consumption_point: first-db-command` + `package_consumed=true` + `result` 仅 `failed` / `blocked`；`applied_migrations=[]`、`effects=[]`、无 `after` 取证；失败单元在 `commands` 登记客户端原始 `exit_code` 与 `unit`。客户端退出 0 后的核验失败在该命令另记 `verification_result: failed` 与非空 `failure_reason`，核验命令整体仍按失败停止。客户端非零退出仍可作为失败记录。其 `evidence_hashes` 条目带同一 `unit`、哈希算法与非空哈希值。`commands` 只登记实际执行的命令，记录了迁移命令时不得使用此分支。`before` 取证按实际取得如实保留，失败发生在完整 before 快照之前时不要求完整。**禁止**放入该分支：已启动的迁移（迁移命令已执行）、迁移效果、`after` 取证、`passed` / `partial` 结果——迁移已启动按已消费迁移分支如实登记实际应用的 migration、效果与 before/after 取证；缺停止阶段、缺失败单元或其证据哈希同样校验不通过。仅退出码 `0` 可发射
 - [ ] 发射前必须实际运行与回执侧同一严格校验命令：受控核验协议级违约（`controlled_verification_return_violations` 非空）时该命令同样返回退出码 `1`——源件形态校验与协议级校验任一不通过即 `1`，`1` 不得发射
 - [ ] **发射前必须实际运行 Draft202012 严格校验**（可复制命令形态：`cd /opt/code/skill/skills/business/product-prd-generator && uv run --extra dev python -m product_prd_generator.implementation_return_report '<absolute-return.json>'`，jsonschema 在 dev extra；该命令的规范化步骤依赖 `skills/business/product-prd-generator/product_prd_generator/implementation_return_compat.py`，属跨 skill 共享文件，改其 API 或路径须同步本清单与 openspec-practice 的吸收侧复跑入口）。退出码语义：`0` = 源件严格校验通过；`1` = 源件存在校验错误（即使规范化视图通过——规范化通过不得追溯为源件通过）；`2` = 运行性问题（用法/文件读取/JSON 解析/依赖缺失），不是校验结论，修正运行条件后重跑。`1` 不得发射；不得以宽松自检脚本替代——历次形状违规回执均自称「自检 OK」而严格校验失败（见契约形状红线）。受控核验回执的协议级违约（`controlled_verification_return_violations` 非空）同样计入 `1`；legacy 回执退出码行为不变
 - [ ] s6_ledger_untouched / docs_anchoring / protected_workspace_preserved 三项硬边界均为核验事实
@@ -209,6 +286,9 @@ preflight 通过后、首个写动作前，必须输出一次：
 | 未申报 / 超限效果 | 运行中出现清单外副作用，或超出对象/命令/数量/时间/进程上限 | 立即停止受影响活动并保全证据，按 §4 回呼、如实报 blocked/failed；包保持 consumed 不得重跑，不得静默扩清单 |
 | authorized-dev-db 模式组合冲突 | `authorized-dev-db-verification` 搭配非 `none` policy、非空 `allowed_change_ids`、字段缺失/null/畸形，或 `executor_protocol_version` 非 `authorized-dev-db-verification/1`、无显式 Owner 授权 | 在**任何数据库连接前** fail closed 拒绝（零连接，包保持未消费）并回呼 docs 修正包体；不落回 controlled-verification 或任何默认分支 |
 | envelope 越界 | 包体要求 DOWN/回滚/cleanup/reset/drop/truncate、其他 SQL/迁移，或目标非 `postgres-shared`/`lnkcre_dev`/dev（prod、mobile、其他 DB） | 连接前即拒（零连接）；运行中发现同样立即停止、保全证据、回呼；无自动回滚 |
-| dev 库版本漂移 | preflight 连接读取的 `lnkcre_dev` 当前迁移版本 ≠ 精确 `000351`，或 B 段身份核验不匹配（身份不匹配 → 立即断开、不运行迁移） | 包已 consumed（preflight 连接即消费点）：停止并如实报 failed/blocked、保全证据、禁止 retry；不自动推进、不改版本、不回滚 |
+| dev 库版本漂移 | preflight 连接读取的 `lnkcre_dev` 当前迁移版本 ≠ 精确 `000351`，或 B 段身份核验不匹配（身份不匹配 → 立即断开、不运行迁移） | 包已 consumed（preflight 连接即消费点，`consumption_point: first-db-command`）：停止并如实报 failed/blocked、保全证据、禁止 retry；不自动推进、不改版本、不回滚；回执走「已消费、迁移未启动」分支（身份不匹配记 `stop_stage: db-identity-check`，版本漂移记 `stop_stage: migration-version-precondition`） |
 | 一次性消费后重试 | 首个 DB 命令已开始（无论成败/中断）后再次尝试执行 | 拒绝重跑；包保持 consumed，如实回执部分效果 |
+| 授权 dev 库只读 SQL 单元失败被掩盖 | 客户端未启用 `ON_ERROR_STOP` 等效设置，或 pipeline 未启用 `pipefail` 等效传播（`tee` 成功覆盖客户端非零退出），以末条语句、空输出或外层 shell 状态判定成功 | 单元按 failed/blocked 处理并立即停止后续核验与写动作；包已消费不得重跑，不以修正后重跑覆盖原失败证据 |
+| 授权 dev 库 sequence 关联未知 | 关联查询失败、权限不足、关系无法判定或输出解析异常 | 按 failed/blocked 停止；不得按不存在处理，不运行 `setval`、DDL 或修复 SQL |
+| 授权 dev 库迁移前停止回执越界 | 「已消费、迁移未启动」分支（`stop_stage`）放入已启动的迁移、非空 `applied_migrations` / `effects`、`after` 取证或 `passed` 结果，或与 `package_consumed=false` 组合，或缺停止阶段、失败单元及其证据哈希 | 共享回执校验返回 `1`，不得发射；迁移已启动改按已消费迁移分支如实登记，不得为通过校验伪造或省略事实 |
 | 只读越权（试图写面动作） | 只读模式下尝试创建 change、修改代码/测试、commit、archive、push、写 docs 仓、DB 写入/迁移，或执行未事前授权的有副作用命令 | 立即停止该动作并按 §4 异常回呼格式上报；状态核对与回执发射不构成授权 |

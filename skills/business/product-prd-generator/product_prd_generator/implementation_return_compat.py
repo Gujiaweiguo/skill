@@ -443,7 +443,9 @@ AUTHORIZED_DEV_DB_MIGRATION_DIRECTION: str = "up"
 # 许可效果集（精确枚举）：仅「应用指定既有 migration 的 UP 方向」这一效果。
 AUTHORIZED_DEV_DB_EFFECT_OPERATIONS: tuple[str, ...] = ("migration-up",)
 
-# 核验结果与消费点词表（与 controlled 分支对齐）。
+# 核验结果与消费点词表。消费点词表自契约 v2.6 起偏离 controlled 分支：增
+# first-db-command（首个申报的 DB 命令开始，含只读 preflight 连接）；
+# first-side-effect / runtime-start 仅为既有回执保留。
 AUTHORIZED_DEV_DB_VERIFICATION_RESULTS: tuple[str, ...] = (
     "blocked",
     "passed",
@@ -452,8 +454,27 @@ AUTHORIZED_DEV_DB_VERIFICATION_RESULTS: tuple[str, ...] = (
 )
 AUTHORIZED_DEV_DB_CONSUMPTION_POINTS: tuple[str, ...] = (
     "preflight-blocked",
+    "first-db-command",
     "first-side-effect",
     "runtime-start",
+)
+
+# 契约 v2.6 统一消费点：首个申报的 DB 命令开始（含只读 preflight 连接）。
+AUTHORIZED_DEV_DB_FIRST_DB_COMMAND_POINT: str = "first-db-command"
+
+# 已消费词表（package_consumed 必须为 true）：first-db-command 为 v2.6 统一消费点，
+# first-side-effect / runtime-start 仅为既有回执保留（判定不变）。
+AUTHORIZED_DEV_DB_CONSUMED_POINTS: tuple[str, ...] = (
+    "first-db-command",
+    "first-side-effect",
+    "runtime-start",
+)
+
+# 「已消费、迁移未启动」分支的停止阶段（契约 v2.6）：封闭于迁移启动前。
+AUTHORIZED_DEV_DB_PRE_MIGRATION_STOP_STAGES: tuple[str, ...] = (
+    "db-identity-check",
+    "migration-version-precondition",
+    "before-snapshot",
 )
 
 # 协议级必填字段集（schema 层全 optional）。在受控核验必填集之上：签发授权标识
@@ -742,9 +763,14 @@ def _authorized_dev_db_effect_violations(
 
 
 def _authorized_dev_db_observation_violations(
-    cv: dict[str, Any], violations: list[str], point: Any
+    cv: dict[str, Any], violations: list[str], point: Any,
+    require_migration_phases: bool = True,
 ) -> None:
-    """观测须覆盖 migration 前后（before/after），且归属授权库。"""
+    """观测须覆盖 migration 前后（before/after），且归属授权库。
+
+    ``require_migration_phases=False`` 用于「已消费、迁移未启动」分支（契约
+    v2.6）：迁移未启动即不存在 after 观测，before 按实际取得如实保留。
+    """
     observations = cv.get("observations")
     if not isinstance(observations, list):
         return
@@ -764,7 +790,7 @@ def _authorized_dev_db_observation_violations(
                 f"authorized_dev_db_verification.observations[{i}].resource_id: "
                 f"必须精确为 {AUTHORIZED_DEV_DB_RESOURCE_ID!r}，实际 {rid!r}"
             )
-    if point != "preflight-blocked":
+    if require_migration_phases and point != "preflight-blocked":
         for phase in ("before", "after"):
             if phase not in phases:
                 violations.append(
@@ -836,6 +862,115 @@ def _authorized_dev_db_claim_violations(
                     f"changes[{i}].{key}: authorized-dev-db-verification 回执不得携带"
                     "实施/归档阶段声明"
                 )
+
+
+def _authorized_dev_db_pre_migration_stop_violations(
+    cv: dict[str, Any], violations: list[str], point: Any, result: Any
+) -> None:
+    """「已消费、迁移未启动」分支（契约 v2.6）的协议级跨字段校验。
+
+    分支成立条件（合取）：``consumption_point=first-db-command``、
+    ``package_consumed=true``（由消费点一致性检查承担）、``stop_stage`` 在
+    封闭词表内、``result`` 仅 blocked/failed、``applied_migrations`` 与
+    ``effects`` 为空、无 after 取证、存在带 ``unit`` 的失败核验单元且其
+    ``evidence_hashes`` 含同 ``unit`` 条目；before 取证按实际取得如实保留。
+    迁移启动后的事实不得放入本分支。
+    """
+    if point != AUTHORIZED_DEV_DB_FIRST_DB_COMMAND_POINT:
+        violations.append(
+            "authorized_dev_db_verification.stop_stage: 仅适用于 consumption_point="
+            f"{AUTHORIZED_DEV_DB_FIRST_DB_COMMAND_POINT!r} 的已消费回执，实际 {point!r}"
+            "（preflight-blocked 为未消费；旧词表 first-side-effect / runtime-start "
+            "不得声明迁移前停止）"
+        )
+    stage = cv.get("stop_stage")
+    if stage not in AUTHORIZED_DEV_DB_PRE_MIGRATION_STOP_STAGES:
+        violations.append(
+            "authorized_dev_db_verification.stop_stage: 野值 "
+            f"{stage!r}（不在词表 {list(AUTHORIZED_DEV_DB_PRE_MIGRATION_STOP_STAGES)}；"
+            "迁移已启动或之后的阶段不得放入本分支）"
+        )
+    if result not in ("blocked", "failed"):
+        violations.append(
+            "authorized_dev_db_verification.result: 已消费、迁移未启动分支只能为 "
+            f"'blocked' 或 'failed'，实际 {result!r}"
+        )
+    migrations = cv.get("applied_migrations")
+    if isinstance(migrations, list) and migrations:
+        violations.append(
+            "authorized_dev_db_verification.applied_migrations: 已消费、迁移未启动分支"
+            f"不得登记任何 migration（实际 {len(migrations)} 条；迁移已启动须按"
+            "已消费迁移分支登记）"
+        )
+    effects = cv.get("effects")
+    if isinstance(effects, list) and effects:
+        violations.append(
+            "authorized_dev_db_verification.effects: 已消费、迁移未启动分支不得记录"
+            f"任何迁移效果（实际 {len(effects)} 条）"
+        )
+    observations = cv.get("observations")
+    if isinstance(observations, list):
+        for i, item in enumerate(observations):
+            if isinstance(item, dict) and item.get("phase") == "after":
+                violations.append(
+                    f"authorized_dev_db_verification.observations[{i}]: 已消费、迁移未启动"
+                    "分支不得携带 'after' 取证（迁移未启动，不存在 after 观测）"
+                )
+    commands = cv.get("commands")
+    hashes = cv.get("evidence_hashes")
+    command_items = commands if isinstance(commands, list) else []
+    hash_items = hashes if isinstance(hashes, list) else []
+    for i, item in enumerate(command_items):
+        command = item.get("command") if isinstance(item, dict) else None
+        if isinstance(command, str) and re.search(r"\b(?:dbops\s+migrate|alembic\s+upgrade)\b", command):
+            violations.append(
+                f"authorized_dev_db_verification.commands[{i}].command: "
+                "迁移命令已登记，不得放入已消费、迁移未启动分支"
+            )
+    failed = []
+    for i, item in enumerate(command_items):
+        if not isinstance(item, dict):
+            continue
+        exit_code = item.get("exit_code")
+        verification_result = item.get("verification_result")
+        reason = item.get("failure_reason")
+        has_reason = isinstance(reason, str) and bool(reason.strip())
+        if "verification_result" in item or "failure_reason" in item:
+            valid_failure = verification_result == "failed" and has_reason
+            valid_pass = verification_result == "passed" and "failure_reason" not in item
+            if not (valid_failure or valid_pass):
+                violations.append(
+                    f"authorized_dev_db_verification.commands[{i}]: "
+                    "核验失败须登记 verification_result=failed 及非空 failure_reason"
+                )
+        if type(exit_code) is int and (
+            exit_code != 0 or (verification_result == "failed" and has_reason)
+        ):
+            failed.append((i, item))
+    if not failed:
+        violations.append(
+            "authorized_dev_db_verification.commands: 已消费、迁移未启动分支缺少失败证据"
+            "（须登记客户端非零退出或显式核验失败及原因）"
+        )
+    for i, item in failed:
+        unit = item.get("unit")
+        if not isinstance(unit, str) or not unit.strip():
+            violations.append(
+                f"authorized_dev_db_verification.commands[{i}].unit: 失败单元须登记"
+                "证据单元标识 unit（失败证据须与失败单元绑定）"
+            )
+        elif not any(
+            isinstance(h, dict)
+            and h.get("unit") == unit
+            and h.get("algorithm") in ("sha256", "sha512")
+            and isinstance(h.get("value"), str)
+            and h["value"].strip()
+            for h in hash_items
+        ):
+            violations.append(
+                "authorized_dev_db_verification.evidence_hashes: 缺少失败单元 "
+                f"{unit!r} 的证据哈希（失败证据须与失败单元绑定）"
+            )
 
 
 def authorized_dev_db_verification_return_violations(ret: dict[str, Any]) -> list[str]:
@@ -926,13 +1061,15 @@ def authorized_dev_db_verification_return_violations(ret: dict[str, Any]) -> lis
             f"{list(AUTHORIZED_DEV_DB_VERIFICATION_RESULTS)}）"
         )
 
-    # 消费点与一次性消费窗口（口径沿用受控核验：首个副作用或 runtime 启动孰先）。
+    # 消费点与一次性消费窗口（契约 v2.6 统一：首个申报的 DB 命令开始，含只读
+    # preflight 连接；旧词表 first-side-effect / runtime-start 仅为既有回执保留）。
     point = cv.get("consumption_point")
     if point not in AUTHORIZED_DEV_DB_CONSUMPTION_POINTS:
         violations.append(
             f"authorized_dev_db_verification.consumption_point: 野值 {point!r}"
             f"（不在词表 {list(AUTHORIZED_DEV_DB_CONSUMPTION_POINTS)}）"
         )
+    stopped = "stop_stage" in cv and point == AUTHORIZED_DEV_DB_FIRST_DB_COMMAND_POINT
     consumed = ret.get("package_consumed")
     if consumed is None:
         violations.append(
@@ -942,7 +1079,7 @@ def authorized_dev_db_verification_return_violations(ret: dict[str, Any]) -> lis
         violations.append(
             "package_consumed: preflight-blocked 必须为 false（阻断发生在首个数据库命令前）"
         )
-    elif point in ("first-side-effect", "runtime-start") and consumed is not True:
+    elif point in AUTHORIZED_DEV_DB_CONSUMED_POINTS and consumed is not True:
         violations.append(
             f"package_consumed: {point} 后必须为 true（首个数据库命令启动即翻转）"
         )
@@ -973,12 +1110,16 @@ def authorized_dev_db_verification_return_violations(ret: dict[str, Any]) -> lis
 
     _authorized_dev_db_target_db_violations(cv, violations)
     _authorized_dev_db_migration_violations(
-        cv, violations, consumed=point in ("first-side-effect", "runtime-start")
+        cv, violations, consumed=point in AUTHORIZED_DEV_DB_CONSUMED_POINTS and not stopped
     )
     _authorized_dev_db_resource_violations(cv, violations)
     _authorized_dev_db_command_violations(cv, violations)
     _authorized_dev_db_effect_violations(cv, violations)
-    _authorized_dev_db_observation_violations(cv, violations, point)
+    _authorized_dev_db_observation_violations(
+        cv, violations, point, require_migration_phases=not stopped
+    )
+    if "stop_stage" in cv:
+        _authorized_dev_db_pre_migration_stop_violations(cv, violations, point, result)
     _authorized_dev_db_cleanup_violations(cv, violations)
     _authorized_dev_db_claim_violations(ret, violations)
     return violations

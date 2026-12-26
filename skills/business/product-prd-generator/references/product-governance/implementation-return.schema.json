@@ -223,12 +223,13 @@
       "additionalProperties": true
     },
     "authorized_dev_db_verification": {
-      "$comment": "authorized-dev-db-verification 回执扩展（change add-authorized-dev-db-verification-mode，契约 v2.4「授权开发库核验包」）：仅当回执来自 authorized-dev-db-verification 执行分支（postgres-shared 共享实例上 lnkcre_dev 应用既有 migration 000352/up 的窄授权核验）时携带。schema 层全字段 optional、只声明形态：模式/版本/台账一致性、必填字段集、target_db 精确等于 postgres-shared/lnkcre_dev/dev、migration 逐字等于 000352 + up、效果精确枚举且落在授权库内、package_authorization 签发授权必填、消费点与 package_consumed 一致性、禁止 DOWN/reset/drop/truncate/delete/commit/push/archive/spec-sync/apply、禁止伪造 implementation/archive/push 声明等跨字段规则由 implementation_return_compat.authorized_dev_db_verification_return_violations 协议校验与 protocol tests 实施，权限语义不在 schema 散复制。legacy / controlled-verification 模式不带本字段，不受影响；本分支与 controlled_verification 台账互不触发（完全隔离）。",
+      "$comment": "authorized-dev-db-verification 回执扩展（change add-authorized-dev-db-verification-mode，契约 v2.4「授权开发库核验包」）：仅当回执来自 authorized-dev-db-verification 执行分支（postgres-shared 共享实例上 lnkcre_dev 应用既有 migration 000352/up 的窄授权核验）时携带。schema 层全字段 optional、只声明形态：模式/版本/台账一致性、必填字段集、target_db 精确等于 postgres-shared/lnkcre_dev/dev、migration 逐字等于 000352 + up、效果精确枚举且落在授权库内、package_authorization 签发授权必填、消费点与 package_consumed 一致性、禁止 DOWN/reset/drop/truncate/delete/commit/push/archive/spec-sync/apply、禁止伪造 implementation/archive/push 声明等跨字段规则由 implementation_return_compat.authorized_dev_db_verification_return_violations 协议校验与 protocol tests 实施，权限语义不在 schema 散复制。legacy / controlled-verification 模式不带本字段，不受影响；本分支与 controlled_verification 台账互不触发（完全隔离）。契约 v2.6（change support-authorized-dev-db-pre-migration-stop-return）：消费点统一为首个申报的 DB 命令开始（含只读 preflight 连接，first-db-command），并新增「已消费、迁移未启动」停止分支 stop_stage——分支条件由 compat 协议校验承担。",
       "type": "object",
       "properties": {
         "result": {"enum": ["blocked", "passed", "failed", "partial"]},
-        "consumption_point": {"enum": ["preflight-blocked", "first-side-effect", "runtime-start"]},
+        "consumption_point": {"enum": ["preflight-blocked", "first-db-command", "first-side-effect", "runtime-start"], "$comment": "preflight-blocked = 连接前阻断未消费；first-db-command = 首个申报的 DB 命令开始含只读 preflight（契约 v2.6 统一消费点）；first-side-effect / runtime-start = 旧回执兼容词表，判定不变。"},
         "blocking_stage": {"type": "string", "minLength": 1},
+        "stop_stage": {"$comment": "「已消费、迁移未启动」分支的停止阶段（契约 v2.6）：仅与 consumption_point=first-db-command 同时出现，取值封闭于迁移启动前的三个阶段；分支其余条件（package_consumed=true、result 为 blocked/failed、applied_migrations 与 effects 为空、无 after 取证、失败单元及其证据哈希）由 compat 协议校验承担，schema 只声明形态。", "enum": ["db-identity-check", "migration-version-precondition", "before-snapshot"]},
         "package_authorization": {
           "$comment": "签发授权标识（包签发时点 Owner 决策的授权字符串）——形态只声明非空字符串；「缺失即无本模式」的条件必填由 compat 协议校验承担。",
           "type": "string",
@@ -281,6 +282,8 @@
             "properties": {
               "command": {"type": "string"},
               "exit_code": {"type": ["integer", "null"]},
+              "verification_result": {"enum": ["passed", "failed"]},
+              "failure_reason": {"type": "string", "minLength": 1},
               "resource_id": {"type": "string"},
               "identity": {"type": "string"}
             },

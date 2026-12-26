@@ -1,0 +1,696 @@
+{
+  "schema_version": "1.0",
+  "return_id": "skill-authorized-dev-db-sql-fail-closed-20261225",
+  "product_id": "lnkcre",
+  "product_role": "evidence source only (LnkCRE B2 dev closeout review record); the implementation target is the shared skill repository",
+  "origin_flow": "implementation-package-execution",
+  "execution_route": {
+    "route": "in-repo OpenSpec flow (openspec new change -> artifacts -> openspec validate --strict -> apply)",
+    "standard_execution_entry_invoked": false,
+    "instruction": "caller instructed to use the in-repo flow and not to invoke the standard execution entry (「执行实施包」)",
+    "authorization_basis": "caller-relayed Owner one-time repository-level governance authorization; package owner_decisions OQ-1 and OQ-2 marked approved; package header names /opt/code/skill as the repository-level governance target",
+    "package_status_in_package": "draft (v1.1)",
+    "package_section_8_statement": "the package itself says to keep draft and not start implementation until a repository-level governance entry rule exists",
+    "note": "this route fact is recorded for docs-side review; it is not a claim that the standard four-element check passed"
+  },
+  "target_repo": "/opt/code/skill",
+  "package_ref": "/opt/code/docs/lanlnk/30-products/lnkcre/reconciliation/implementation-package-skill-authorized-dev-db-sql-fail-closed-20261225.md",
+  "package_identity": {
+    "package_id": "skill-authorized-dev-db-sql-fail-closed-20261225",
+    "package_version": "v1.1",
+    "package_size": "M",
+    "docs_commit": "effcf2738b14240186f61998e055f02d6eeda285",
+    "package_sha256_at_docs_commit": "c17333e1c3f8f1bc2736f37838383e2ddda72406583d0378e3376407a2c4eaa9",
+    "package_sha256_worktree_at_return": "c17333e1c3f8f1bc2736f37838383e2ddda72406583d0378e3376407a2c4eaa9",
+    "worktree_equals_docs_commit_bytes": true,
+    "consumed_version": "v1.1",
+    "consumed_commit": "effcf2738b14240186f61998e055f02d6eeda285"
+  },
+  "execution_mode": "plan-and-apply",
+  "change_policy": "create-or-consume",
+  "allowed_change_ids": [
+    "skill-authorized-dev-db-sql-fail-closed"
+  ],
+  "execution_owner": "target-repository (skill repo governance files and focused tests)",
+  "source_revision": "85036feecc2d5ca1d1e7f7398faa7420545f11d3",
+  "head_revision": "85036feecc2d5ca1d1e7f7398faa7420545f11d3",
+  "commits_ahead_of_origin_main": 2,
+  "commits_behind_origin_main": 0,
+  "origin_main": "cb41730737aed7d3af3eae159b4ca902501f52e0",
+  "commits_made_by_this_execution": 0,
+  "pushed": false,
+  "open_spec_change_id": "skill-authorized-dev-db-sql-fail-closed",
+  "trace_ids": [
+    "change:skill-authorized-dev-db-sql-fail-closed",
+    "wave:1",
+    "scope:implementation-package-lifecycle",
+    "REQ:implementation-package-lifecycle/Read-only SQL units SHALL stop the client at the first statement error",
+    "REQ:implementation-package-lifecycle/Shell pipelines SHALL propagate SQL client failure",
+    "REQ:implementation-package-lifecycle/Any read-only verification failure SHALL stop later units and all writes",
+    "REQ:implementation-package-lifecycle/Unit evidence SHALL be bound and non-overwritable",
+    "REQ:implementation-package-lifecycle/SQL fail-closed rules SHALL NOT widen the authorized envelope",
+    "REQ:implementation-package-lifecycle/Sequence lower-bound checks SHALL be conditional on a sequence association",
+    "REQ:implementation-package-lifecycle/No sequence association SHALL be recorded as not-applicable without repair SQL",
+    "REQ:implementation-package-lifecycle/An undetermined sequence association SHALL fail closed",
+    "REQ:implementation-package-lifecycle/SQL fail-closed rules SHALL leave other execution modes unchanged",
+    "OQ-1",
+    "OQ-2",
+    "OQ-3",
+    "package-acceptance:1-9"
+  ],
+  "owner_decisions_executed": [
+    {
+      "id": "OQ-1",
+      "decision": "approved: read-only SQL fail-closed and conditional sequence verification",
+      "how_executed": "contract v2.5 clauses 8 and 9; protocol execution discipline and reference command form; offline stand-in tests"
+    },
+    {
+      "id": "OQ-2",
+      "decision": "approved: target session implements and accepts offline within the closed scope of package sections 2 and 7; schema and validator excluded from the write surface",
+      "how_executed": "writes limited to the section 2 file list and the section 7 return; schema and validator untouched"
+    },
+    {
+      "id": "OQ-3",
+      "decision": "docs-side only: commit, archive and push of the skill repository are denied",
+      "how_executed": "no commit, archive, spec sync or push performed"
+    }
+  ],
+  "permission_declaration": {
+    "OpenSpec change create/complete (proposal/design/tasks/spec delta)": "granted: plan-and-apply + create-or-consume, change id within allowed_change_ids, scope implementation-package-lifecycle",
+    "in-scope governance files and focused tests": "granted: package section 2 list",
+    "implementation-package-execution/SKILL.md sync": "not needed: the file carries no duplicate SQL execution guidance and already routes the mode to the protocol; left byte-identical",
+    "return schema / validator": "denied by OQ-2; untouched",
+    "commit": "denied",
+    "archive + delta spec sync": "denied",
+    "push": "denied",
+    "docs repository write": "denied (never grantable); untouched",
+    "database connection / real SQL / migration / runtime walkthrough": "denied; none performed",
+    "LnkCRE repository, consumed B2 package and return": "denied; untouched (read as evidence only)"
+  },
+  "input_anchors": [
+    {
+      "path": "/opt/code/docs/lanlnk/30-products/lnkcre/reconciliation/governance-proposal-authorized-dev-db-verification-fail-closed-20261225.md",
+      "commit": "21e6106e7ed4dbc33c01fc135aa88598d72e651e",
+      "sha256_declared": "0bf3226b35c926a80b092e2692eef3b7b5d2de9971e1ed4b3f0a582fcfab6621",
+      "sha256_recomputed": "0bf3226b35c926a80b092e2692eef3b7b5d2de9971e1ed4b3f0a582fcfab6621",
+      "match": true,
+      "worktree_matches_anchor_bytes_at_preflight": true,
+      "worktree_sha256_at_return": "0bf3226b35c926a80b092e2692eef3b7b5d2de9971e1ed4b3f0a582fcfab6621",
+      "modified_by_this_change": false
+    },
+    {
+      "path": "/opt/code/docs/lanlnk/30-products/lnkcre/reconciliation/implementation-return-lnkcre-b2-finance-manage-dev-closeout-20261225.review.md",
+      "commit": "21e6106e7ed4dbc33c01fc135aa88598d72e651e",
+      "sha256_declared": "22358677aae019261a47767a5deb61a0eeeec609d3b312be4e51576ca520fead",
+      "sha256_recomputed": "22358677aae019261a47767a5deb61a0eeeec609d3b312be4e51576ca520fead",
+      "match": true,
+      "worktree_matches_anchor_bytes_at_preflight": true,
+      "worktree_sha256_at_return": "22358677aae019261a47767a5deb61a0eeeec609d3b312be4e51576ca520fead",
+      "modified_by_this_change": false
+    },
+    {
+      "path": "/opt/code/skill/skills/meta/openspec-practice/references/implementation-package.md",
+      "commit": "afcb2ca63269acd480f79e28f3ebf7e65c890b01",
+      "sha256_declared": "346e15deca04960cd94cb8aa8be9191a399fc5927fe1f193d1c54b2c8218bd3e",
+      "sha256_recomputed": "346e15deca04960cd94cb8aa8be9191a399fc5927fe1f193d1c54b2c8218bd3e",
+      "match": true,
+      "worktree_matches_anchor_bytes_at_preflight": true,
+      "worktree_sha256_at_return": "9fa023779f68a761c6d1ebdb8edeb77a94314c7ce2cb59300efd80756bf358e2",
+      "modified_by_this_change": true
+    },
+    {
+      "path": "/opt/code/skill/skills/meta/implementation-package-execution/references/execution-protocol.md",
+      "commit": "afcb2ca63269acd480f79e28f3ebf7e65c890b01",
+      "sha256_declared": "3feda6ae249800edd752c168891f5acb086a50c920b7c3d0f3fbc02e4cfacb62",
+      "sha256_recomputed": "3feda6ae249800edd752c168891f5acb086a50c920b7c3d0f3fbc02e4cfacb62",
+      "match": true,
+      "worktree_matches_anchor_bytes_at_preflight": true,
+      "worktree_sha256_at_return": "a9a33e72d5b71228a7b8475357b2194d5a69d9484f76731464939981b252272d",
+      "modified_by_this_change": true
+    },
+    {
+      "path": "/opt/code/skill/skills/meta/implementation-package-execution/SKILL.md",
+      "commit": "afcb2ca63269acd480f79e28f3ebf7e65c890b01",
+      "sha256_declared": "0ed543564065e353f2fe03d95348e01d99b8286186eeaa5df5269643432f7a14",
+      "sha256_recomputed": "0ed543564065e353f2fe03d95348e01d99b8286186eeaa5df5269643432f7a14",
+      "match": true,
+      "worktree_matches_anchor_bytes_at_preflight": true,
+      "worktree_sha256_at_return": "0ed543564065e353f2fe03d95348e01d99b8286186eeaa5df5269643432f7a14",
+      "modified_by_this_change": false
+    },
+    {
+      "path": "/opt/code/skill/skills/meta/openspec-practice/tests/test_execution_protocol_contract.py",
+      "commit": "afcb2ca63269acd480f79e28f3ebf7e65c890b01",
+      "sha256_declared": "322179d5cdcddd0fa89314ad8b144888407d6473a96b6ca83023ede0136c5ea0",
+      "sha256_recomputed": "322179d5cdcddd0fa89314ad8b144888407d6473a96b6ca83023ede0136c5ea0",
+      "match": true,
+      "worktree_matches_anchor_bytes_at_preflight": true,
+      "worktree_sha256_at_return": "cd90bc11e689270ada697d4464aa52d42f43552436d94ff9899c46f31de7bf65",
+      "modified_by_this_change": true
+    },
+    {
+      "path": "/opt/code/skill/openspec/specs/implementation-package-lifecycle/spec.md",
+      "commit": "85036feecc2d5ca1d1e7f7398faa7420545f11d3",
+      "sha256_declared": "6d25e308d8435c42a43cd02d4b996b9dadddf47de1a56375179a2a5e8208c2bd",
+      "sha256_recomputed": "6d25e308d8435c42a43cd02d4b996b9dadddf47de1a56375179a2a5e8208c2bd",
+      "match": true,
+      "worktree_matches_anchor_bytes_at_preflight": true,
+      "worktree_sha256_at_return": "6d25e308d8435c42a43cd02d4b996b9dadddf47de1a56375179a2a5e8208c2bd",
+      "modified_by_this_change": false
+    }
+  ],
+  "changes": [
+    {
+      "change_id": "skill-authorized-dev-db-sql-fail-closed",
+      "wave": 1,
+      "scope": "implementation-package-lifecycle",
+      "status": "done",
+      "s6_rows": "not-applicable: governance contract change in the shared skill repository; no product S6 row",
+      "feature_commits": [],
+      "verification_sha": "uncommitted",
+      "verification_binding": "no commit was authorized; evidence is bound to base revision 85036feecc2d5ca1d1e7f7398faa7420545f11d3 plus the sha256 of each modified file in file_hashes",
+      "archive_commit": "not-archived",
+      "archive_path": "not-archived",
+      "phase_record": {
+        "created": {
+          "summary": "change scaffolded with the OpenSpec CLI; four planning artifacts written",
+          "change_id": "skill-authorized-dev-db-sql-fail-closed",
+          "artifacts": [
+            "proposal.md",
+            "design.md",
+            "tasks.md",
+            "specs/implementation-package-lifecycle/spec.md"
+          ],
+          "command": "openspec new change skill-authorized-dev-db-sql-fail-closed",
+          "exit_code": 0
+        },
+        "planned": {
+          "summary": "proposal, design, tasks and a 9-requirement ADDED delta for implementation-package-lifecycle; every requirement description within the 500-character strict limit"
+        },
+        "validated": {
+          "summary": "strict validation passed before apply and again after apply",
+          "command": "openspec validate skill-authorized-dev-db-sql-fail-closed --strict",
+          "exit_code_before_apply": 0,
+          "exit_code_after_apply": 0,
+          "issues": 0
+        },
+        "implemented": {
+          "summary": "contract v2.5 clauses 8-9 and version row; protocol preflight item 13 (A-8 extended, B-12 added), execution discipline with closure properties, reference command form and sequence decision table, return evidence mapping and two rejection rows; 20 new focused tests (10 text pins, 10 executable against a stand-in SQL client)",
+          "feature_commit": "none (commit denied)"
+        }
+      },
+      "gates": {
+        "status": "passed-with-known-baseline-failure",
+        "focused_protocol_tests": {
+          "command": "cd /opt/code/skill/skills/meta/openspec-practice && uv run --no-sync python -m pytest tests/test_execution_protocol_contract.py -q -p no:cacheprovider",
+          "exit_code": 0,
+          "summary_line": "35 passed, 95 subtests passed in 0.55s",
+          "passed": 35,
+          "failed": 0,
+          "test_methods_passed": 35,
+          "new_test_methods": 20,
+          "skipped": 0
+        },
+        "focused_package_contract_tests": {
+          "command": "cd /opt/code/skill/skills/meta/openspec-practice && uv run --no-sync python -m pytest tests/test_implementation_package_contract.py -q -p no:cacheprovider",
+          "exit_code": 1,
+          "summary_line": "1 failed, 15 passed, 30 subtests passed in 0.02s",
+          "passed": 15,
+          "failed": 1,
+          "failing_tests": [
+            "test_matrix_has_six_rows_and_five_policy_columns"
+          ],
+          "failing_tests_pre_existing_at_base_revision": [
+            "test_matrix_has_six_rows_and_five_policy_columns"
+          ],
+          "note": "the single failure exists at the base revision before any edit (introduced by earlier commit afcb2ca, which added the authorized-dev-db matrix row without updating this test); the file is outside the write surface and was neither fixed nor weakened"
+        },
+        "mutation_check": {
+          "command": "cd /opt/code/skill/skills/meta/openspec-practice && uv run --no-sync python /tmp/opencode/skill-sql-fail-closed/mutation_check.py",
+          "exit_code": 0,
+          "mutations_applied": 9,
+          "mutations_surviving": 0,
+          "note": "one-off script outside the repository; each mutation removes or inverts one closure property of the documented reference command form and must make its guarding test fail"
+        },
+        "git_diff_check": {
+          "command": "git diff --check",
+          "exit_code": 0
+        },
+        "openspec_strict_validation": {
+          "command": "openspec validate skill-authorized-dev-db-sql-fail-closed --strict --json",
+          "exit_code": 0
+        },
+        "full_test_suite": "not run (package acceptance item 8 forbids it)"
+      },
+      "notes": "change artifacts proposal.md / design.md / tasks.md / specs are gitignored transient files in this repository (.gitignore lines 17-20); they exist on disk under openspec/changes/skill-authorized-dev-db-sql-fail-closed/ and their hashes are recorded in file_hashes"
+    }
+  ],
+  "file_hashes": [
+    {
+      "path": "/opt/code/skill/skills/meta/openspec-practice/references/implementation-package.md",
+      "role": "modified",
+      "sha256": "9fa023779f68a761c6d1ebdb8edeb77a94314c7ce2cb59300efd80756bf358e2",
+      "base_sha256": "346e15deca04960cd94cb8aa8be9191a399fc5927fe1f193d1c54b2c8218bd3e"
+    },
+    {
+      "path": "/opt/code/skill/skills/meta/implementation-package-execution/references/execution-protocol.md",
+      "role": "modified",
+      "sha256": "a9a33e72d5b71228a7b8475357b2194d5a69d9484f76731464939981b252272d",
+      "base_sha256": "3feda6ae249800edd752c168891f5acb086a50c920b7c3d0f3fbc02e4cfacb62"
+    },
+    {
+      "path": "/opt/code/skill/skills/meta/openspec-practice/tests/test_execution_protocol_contract.py",
+      "role": "modified",
+      "sha256": "cd90bc11e689270ada697d4464aa52d42f43552436d94ff9899c46f31de7bf65",
+      "base_sha256": "322179d5cdcddd0fa89314ad8b144888407d6473a96b6ca83023ede0136c5ea0"
+    },
+    {
+      "path": "/opt/code/skill/skills/meta/implementation-package-execution/SKILL.md",
+      "role": "untouched (denied or not needing sync)",
+      "sha256": "0ed543564065e353f2fe03d95348e01d99b8286186eeaa5df5269643432f7a14",
+      "base_sha256": "0ed543564065e353f2fe03d95348e01d99b8286186eeaa5df5269643432f7a14",
+      "equals_base_revision": true
+    },
+    {
+      "path": "/opt/code/skill/skills/business/product-prd-generator/references/product-governance/implementation-return.schema.json",
+      "role": "untouched (denied or not needing sync)",
+      "sha256": "62913c7ab3fa5dfca9af030d1e2206b650e827944660e7db02dfecb5fe348b2e",
+      "base_sha256": "62913c7ab3fa5dfca9af030d1e2206b650e827944660e7db02dfecb5fe348b2e",
+      "equals_base_revision": true
+    },
+    {
+      "path": "/opt/code/skill/skills/business/product-prd-generator/product_prd_generator/implementation_return_compat.py",
+      "role": "untouched (denied or not needing sync)",
+      "sha256": "0ee90dc07116d21344f102e760807f2b9be515d86986fa85889a3315bdf1f68a",
+      "base_sha256": "0ee90dc07116d21344f102e760807f2b9be515d86986fa85889a3315bdf1f68a",
+      "equals_base_revision": true
+    },
+    {
+      "path": "/opt/code/skill/skills/business/product-prd-generator/product_prd_generator/implementation_return_report.py",
+      "role": "untouched (denied or not needing sync)",
+      "sha256": "df46a3e87d090044c35cb407b96e551f82d9fc2c554623d96b90e00818bd4b64",
+      "base_sha256": "df46a3e87d090044c35cb407b96e551f82d9fc2c554623d96b90e00818bd4b64",
+      "equals_base_revision": true
+    },
+    {
+      "path": "/opt/code/skill/openspec/specs/implementation-package-lifecycle/spec.md",
+      "role": "untouched (denied or not needing sync)",
+      "sha256": "6d25e308d8435c42a43cd02d4b996b9dadddf47de1a56375179a2a5e8208c2bd",
+      "base_sha256": "6d25e308d8435c42a43cd02d4b996b9dadddf47de1a56375179a2a5e8208c2bd",
+      "equals_base_revision": true
+    },
+    {
+      "path": "/opt/code/skill/openspec/changes/skill-authorized-dev-db-sql-fail-closed/proposal.md",
+      "role": "change artifact (gitignored transient file)",
+      "sha256": "831a3c919297eb62160727e90c0948b0ab39d707dcda70cffa560d229d141b2d"
+    },
+    {
+      "path": "/opt/code/skill/openspec/changes/skill-authorized-dev-db-sql-fail-closed/design.md",
+      "role": "change artifact (gitignored transient file)",
+      "sha256": "fa249f4cc09e73c500e50d04cb7c18ea448daa042e9b805c193ab9851059f2f8"
+    },
+    {
+      "path": "/opt/code/skill/openspec/changes/skill-authorized-dev-db-sql-fail-closed/specs/implementation-package-lifecycle/spec.md",
+      "role": "change artifact (gitignored transient file)",
+      "sha256": "b85826aa72c639c997e5f543ccc13a9e67bb0593406435aedf2059df254a3b71"
+    },
+    {
+      "path": "/opt/code/skill/openspec/changes/skill-authorized-dev-db-sql-fail-closed/tasks.md",
+      "role": "change artifact (gitignored transient file); not hashed because the final task checkbox is ticked after this return is written"
+    }
+  ],
+  "acceptance": {
+    "1_sql_failure": {
+      "result": "passed (offline stand-in)",
+      "tests": [
+        "test_sql_failure_fails_the_unit_and_stops_later_units_and_the_write_action",
+        "test_on_error_stop_is_mandatory_and_stops_the_client_at_the_first_error"
+      ],
+      "observed": "a unit whose SQL references a non-existent column exits with the client's code 3; the later unit and the write-action marker never run; statements after the failing one are not executed; the contract and the reference form both carry ON_ERROR_STOP"
+    },
+    "2_pipeline": {
+      "result": "passed (offline stand-in)",
+      "tests": [
+        "test_client_failure_behind_a_successful_tee_keeps_the_client_exit_code"
+      ],
+      "observed": "client exit 3 behind a tee that exits 0 propagates as 3 and the client error stays in the unit's stderr evidence; negative control without pipefail shows exit 0 and the write action proceeding"
+    },
+    "3_evidence": {
+      "result": "passed (offline stand-in)",
+      "tests": [
+        "test_unit_evidence_binds_command_streams_exit_code_and_hashes",
+        "test_failed_evidence_is_not_overwritten_by_a_repeated_unit"
+      ],
+      "observed": "command / stdout / stderr / exit_code / sha256sums per unit verify by hash; a repeated unit identifier is refused with 78, the client is not invoked and the files stay byte-identical"
+    },
+    "4_sequence_present": {
+      "result": "passed (offline stand-in)",
+      "tests": [
+        "test_sequence_present_passes_at_or_above_the_floor",
+        "test_sequence_present_below_the_floor_fails_and_stops"
+      ],
+      "observed": "value at or above the floor passes; below the floor records below-floor, stops with a non-zero status and the write action does not run"
+    },
+    "5_sequence_absent": {
+      "result": "passed (offline stand-in)",
+      "tests": [
+        "test_sequence_absent_records_not_applicable_without_write_sql"
+      ],
+      "observed": "a single empty line records absent + not-applicable; only the association query ran; no write SQL was handed to the client"
+    },
+    "6_sequence_unknown": {
+      "result": "passed (offline stand-in)",
+      "tests": [
+        "test_sequence_unknown_is_blocked_and_never_recorded_as_absent"
+      ],
+      "observed": "permission denied, zero rows, two rows and an unreadable value all stop with a non-zero status and are classified unknown, never absent or not-applicable"
+    },
+    "7_mode_regression": {
+      "result": "passed with one pre-existing failure unrelated to this change",
+      "tests": [
+        "test_fail_closed_rules_are_scoped_to_the_authorized_dev_db_branch",
+        "test_skill_md_does_not_duplicate_sql_command_forms",
+        "the 15 pre-existing tests of ExecutionProtocolContractTest"
+      ],
+      "observed": "all 15 pre-existing protocol tests pass unchanged; new-rule markers appear only in the authorized-dev-db regions; the read-only and controlled templates carry none; one-shot consumption, no automatic rollback, forbidden-operation list and other modes' text are not modified (diff hunks confined to authorized-dev-db lines)"
+    },
+    "8_focused_commands": {
+      "result": "done",
+      "see": "changes[0].gates"
+    },
+    "9_diff_scope": {
+      "result": "passed",
+      "git_diff_check_exit_code": 0,
+      "tracked_files_modified": [
+        "skills/meta/openspec-practice/references/implementation-package.md",
+        "skills/meta/implementation-package-execution/references/execution-protocol.md",
+        "skills/meta/openspec-practice/tests/test_execution_protocol_contract.py"
+      ],
+      "untracked": [
+        "?? openspec/changes/skill-authorized-dev-db-sql-fail-closed/.openspec.yaml",
+        "?? openspec/implementation-returns/skill-authorized-dev-db-sql-fail-closed-20261225.json"
+      ],
+      "committed": false,
+      "pushed": false
+    }
+  },
+  "sequence_tri_state": {
+    "present": {
+      "at_or_above_floor": "passed",
+      "below_floor": "failed, run stopped"
+    },
+    "absent": {
+      "recorded": "not-applicable",
+      "write_sql": "none",
+      "result": "passed"
+    },
+    "unknown": {
+      "cases": [
+        "client non-zero (permission denied)",
+        "zero rows",
+        "more than one row",
+        "value not an integer"
+      ],
+      "result": "failed/blocked, run stopped",
+      "merged_into_absent": false
+    },
+    "basis": "stand-in client output only; real PostgreSQL behaviour not exercised"
+  },
+  "findings": [
+    "F-1 [verified] the motivating hazard is real in the consumed B2 return: its authorized_dev_db_verification.commands[0] invokes the read-only client with -v ON_ERROR_STOP=0 and the note records that identity statements errored and were re-queried (/opt/code/lnkcre/openspec/implementation-returns/lnkcre-b2-finance-manage-dev-closeout-20261225.json, sha256 de83fb01e2ed60ae826480e935ba30c0bdb355bf5415b0f501e85f8c9f5c8ff4); read-only evidence, nothing in the B2 return or package was changed",
+    "F-2 [verified] no guard existed before this change: ON_ERROR_STOP, not-applicable and setval occur zero times in the contract, protocol, SKILL.md and main spec at the base revision; pipefail occurs once, in the contract's unrelated sign-off script",
+    "F-3 [verified] the shared return validator accepts per-unit exit code, sequence applicability and evidence anchors in existing fields (stand-in ledger case B, strict validation exit 0, protocol violations 0); no schema or validator change was needed for those",
+    "F-4 [verified] the shared return validator has no protocol-valid shape for a consumed run that stops before the migration (see callback)",
+    "F-5 [verified] the shared validator rejects commands[].command text containing tokens such as apply, down, alter, archive, commit; SQL file paths recorded as command text must avoid them",
+    "F-6 [verified, pre-existing since v2.4, not changed] contract clause 5 defines consumption as 'the first declared side effect or runtime start, whichever comes first' while protocol item 13 and the authorized-dev-db execution discipline place it at the first DB command (the read-only preflight connection); the shared validator's consumption_point vocabulary follows clause 5. Relevant to the callback decision; raised by the independent review"
+  ],
+  "callback": {
+    "package_section": "6 item 3: existing test/schema would need extension beyond the paths listed in OQ-2",
+    "facts": "a run whose first DB command started (package consumed) and whose read-only SQL unit fails before the migration must report applied_migrations: [] and has no after observation; the shared validator rejects exactly that",
+    "command": "cd /opt/code/skill/skills/business/product-prd-generator && uv run --no-sync python -m product_prd_generator.implementation_return_report /tmp/opencode/skill-sql-fail-closed/validator-gap/case-A-consumed-stopped-before-migration.json",
+    "exit_code": 1,
+    "protocol_violations": [
+      "authorized_dev_db_verification.applied_migrations: 已消费回执必须登记实际应用的 migration（000352/up）",
+      "authorized_dev_db_verification.observations: 缺少 'after' 取证（migration 前后 schema 版本/迁移台账观测必填）"
+    ],
+    "schema_errors": 0,
+    "affected_files_not_modified": [
+      "skills/business/product-prd-generator/product_prd_generator/implementation_return_compat.py (_authorized_dev_db_migration_violations: consumed implies a non-empty applied_migrations; _authorized_dev_db_observation_violations: after phase required unless preflight-blocked)",
+      "skills/business/product-prd-generator/tests/test_authorized_dev_db_verification_return_contracts.py (pins consumed + empty applied_migrations as a violation)",
+      "skills/business/product-prd-generator/references/product-governance/implementation-return.schema.json (consumption_point vocabulary has no value for a stop after the first DB command and before any side effect)"
+    ],
+    "origin": "pre-existing since contract v2.4; this change makes the outcome the mandated result of any read-only SQL failure before the write action",
+    "minimal_decision_request": "choose how a consumed run that stops before the migration is represented: (A, recommended) extend validator and schema with an explicit stopped-before-migration marker that permits applied_migrations: [] and a before-only observation; (B) keep the validator and define a non-claiming migration entry with exit_code null plus a relaxed after requirement, which still needs a validator change; (C) accept that such runs are delivered only through the section 4 callback. Any of A or B needs a supplementary OQ-2 authorization because schema and validator are outside this package's write surface"
+  },
+  "not_verified": [
+    "real PostgreSQL and psql behaviour: ON_ERROR_STOP exit code and stop-at-first-error, NULL rendered as an empty line under -At, pg_get_serial_sequence output, the permission-denied error path; the stand-in models these and was the only client exercised",
+    "the reference command form against a real client, a real evidence directory layout on the target host, and psql connection argument handling",
+    "any database connection, SQL execution, migration, sequence creation or repair, runtime or permission-level walkthrough (prohibited; none performed)",
+    "the full test suite of openspec-practice and of product-prd-generator (not run by instruction); only the two focused files were run",
+    "tests/test_implementation_package_contract.py::test_matrix_has_six_rows_and_five_policy_columns remains failing exactly as at the base revision; not fixed because the file is outside the write surface"
+  ],
+  "independent_review": {
+    "reviewer": "read-only explorer subagent, fresh context, after the implementation settled",
+    "verdict": "PASS-WITH-NITS (no blocker)",
+    "findings": 7,
+    "applied": [
+      "credential wording: secrets (password / key) are what must not enter SQL_CLIENT or evidence; host / port / user / database are recorded as connection identifiers",
+      "command evidence now records the SQL path quoted, as executed",
+      "sequence call form gained a defensive default branch that stops on any unexpected state",
+      "return code 78 now means only 'unit directory already exists'; 77 means the evidence directory could not be created",
+      "overwrite test strengthened: a sibling unit in the same evidence root still runs, so the refusal is unit-specific (the reviewer's suggested variant, a different evidence root, would not have exercised the refusal and was not adopted)",
+      "harness-only continuation comment added to the return-field mapping test"
+    ],
+    "recorded_not_applied": [
+      "contract clause 5 (consumption at the first declared side effect or runtime start) and the protocol (consumption at the first DB command) define the consumption point differently since v2.4; pre-existing and outside this package's scope, reported as finding F-6"
+    ]
+  },
+  "deviations": [
+    {
+      "id": "DEV-1",
+      "item": "execution route",
+      "declared": "standard entry requires package_status released and a target repository equal to the product code_root",
+      "observed": "package is draft v1.1 and names /opt/code/skill as a repository-level governance target; executed through the in-repo OpenSpec flow under the caller-relayed Owner one-time authorization; the standard execution entry was not invoked",
+      "action": "recorded for docs-side review; the package's own section 8 hold is not rewritten"
+    },
+    {
+      "id": "DEV-2",
+      "item": "planning boundary",
+      "declared": "the openspec-propose workflow stops after planning artifacts and waits for a new user request",
+      "observed": "the user's instruction explicitly ordered create -> strict validation -> implement in one turn",
+      "action": "apply followed planning in the same turn on that explicit instruction"
+    },
+    {
+      "id": "DEV-3",
+      "item": "baseline state",
+      "declared": "focused tests green before the change",
+      "observed": "tests/test_implementation_package_contract.py had one failing test at the base revision before any edit",
+      "action": "left as found; reported, not fixed, not weakened"
+    },
+    {
+      "id": "DEV-4",
+      "item": "evidence location",
+      "declared": "package asks for exact commands, exit codes, test counts and log paths",
+      "observed": "logs are kept under the session temp directory /tmp/opencode/skill-sql-fail-closed, which may be cleaned",
+      "action": "key facts, exit codes and log hashes are embedded in this return so it stands on its own"
+    },
+    {
+      "id": "DEV-5",
+      "item": "SKILL.md",
+      "declared": "package allows syncing SKILL.md only when duplicate entry text could cause misuse",
+      "observed": "no duplicate SQL execution guidance exists in SKILL.md",
+      "action": "file left byte-identical; pinned by test_skill_md_does_not_duplicate_sql_command_forms"
+    }
+  ],
+  "incidents": [],
+  "follow_ups": [
+    "Owner decision on the return shape for a consumed run that stops before the migration (see callback)",
+    "separate authorization to fix the pre-existing failing matrix-row test in tests/test_implementation_package_contract.py",
+    "commit, archive, main-spec sync and push of this change each need separate Owner authorization",
+    "the first real authorized-dev-db-verification package should treat the reference command form as unverified on a real client and record that in its evidence"
+  ],
+  "proposed_updates": [
+    {
+      "target": "implementation-package-skill-authorized-dev-db-sql-fail-closed-20261225.md (status row)",
+      "update": "docs side verifies this return and decides whether to record the package as executed through the repository-level governance route and to state that route's applicability rule",
+      "disposition": null
+    },
+    {
+      "target": "governance follow-up decision list",
+      "update": "register the callback item: the shared return validator has no protocol-valid shape for a consumed run that stops before the migration",
+      "disposition": null
+    }
+  ],
+  "docs_side_audit": {
+    "verified_by_target_session": [
+      "7 input anchors recomputed from the declared commits",
+      "target HEAD, origin/main and ahead/behind match the package",
+      "no same-named change, return or execution trace before the work started"
+    ],
+    "discrepancies": [
+      "package_status is draft while the owner_decisions table records OQ-1 and OQ-2 as approved and section 8 keeps the package on hold; the execution route is recorded under execution_route and deviations"
+    ],
+    "not_independently_verified": [
+      "the Owner authorization itself, which reached the target session only through the caller's instruction and the package's owner_decisions table"
+    ]
+  },
+  "s6_ledger_untouched": true,
+  "docs_anchoring": {
+    "input_anchor_rows": 7,
+    "all_recomputed_from_declared_commits": true,
+    "all_match": true,
+    "package_bound_to_docs_commit": "effcf2738b14240186f61998e055f02d6eeda285",
+    "package_sha256": "c17333e1c3f8f1bc2736f37838383e2ddda72406583d0378e3376407a2c4eaa9"
+  },
+  "protected_workspace_preserved": {
+    "docs_repository_written": false,
+    "lnkcre_repository_written": false,
+    "schema_and_validator_untouched": true,
+    "main_spec_untouched": true,
+    "consumed_b2_package_and_return_modified": false,
+    "database_connections": 0,
+    "workspace_clean_before_execution": true,
+    "tracked_files_modified": [
+      "skills/meta/openspec-practice/references/implementation-package.md",
+      "skills/meta/implementation-package-execution/references/execution-protocol.md",
+      "skills/meta/openspec-practice/tests/test_execution_protocol_contract.py"
+    ]
+  },
+  "verification_refs": [
+    "/tmp/opencode/skill-sql-fail-closed/baseline/package_contract.log",
+    "/tmp/opencode/skill-sql-fail-closed/baseline/protocol_contract.log",
+    "/tmp/opencode/skill-sql-fail-closed/logs/01-openspec-validate-strict-pre-apply.log",
+    "/tmp/opencode/skill-sql-fail-closed/logs/02-focused-protocol-RED-before-docs.log",
+    "/tmp/opencode/skill-sql-fail-closed/logs/03-focused-protocol-GREEN-attempt1.log",
+    "/tmp/opencode/skill-sql-fail-closed/logs/03-focused-protocol-GREEN-attempt2.log",
+    "/tmp/opencode/skill-sql-fail-closed/logs/03-focused-protocol-GREEN.log",
+    "/tmp/opencode/skill-sql-fail-closed/logs/03b-focused-protocol-GREEN-verbose.log",
+    "/tmp/opencode/skill-sql-fail-closed/logs/03c-focused-protocol-GREEN-unittest.log",
+    "/tmp/opencode/skill-sql-fail-closed/logs/04-mutation-check.log",
+    "/tmp/opencode/skill-sql-fail-closed/logs/05-focused-package-contract-post-edit.log",
+    "/tmp/opencode/skill-sql-fail-closed/logs/06-openspec-validate-strict-post-apply.log",
+    "/tmp/opencode/skill-sql-fail-closed/logs/07-final-focused-A-protocol.log",
+    "/tmp/opencode/skill-sql-fail-closed/logs/07b-final-focused-A-verbose.log",
+    "/tmp/opencode/skill-sql-fail-closed/logs/08-final-focused-B-package-contract.log",
+    "/tmp/opencode/skill-sql-fail-closed/logs/09-final-mutation-check.log",
+    "/tmp/opencode/skill-sql-fail-closed/mutation_check.py",
+    "/tmp/opencode/skill-sql-fail-closed/validator-gap/case-A-consumed-stopped-before-migration.exitcode.txt",
+    "/tmp/opencode/skill-sql-fail-closed/validator-gap/case-A-consumed-stopped-before-migration.json",
+    "/tmp/opencode/skill-sql-fail-closed/validator-gap/case-A-consumed-stopped-before-migration.report.json",
+    "/tmp/opencode/skill-sql-fail-closed/validator-gap/case-A-consumed-stopped-before-migration.stderr",
+    "/tmp/opencode/skill-sql-fail-closed/validator-gap/case-B-consumed-after-phase-failure-control.exitcode.txt",
+    "/tmp/opencode/skill-sql-fail-closed/validator-gap/case-B-consumed-after-phase-failure-control.json",
+    "/tmp/opencode/skill-sql-fail-closed/validator-gap/case-B-consumed-after-phase-failure-control.report.json",
+    "/tmp/opencode/skill-sql-fail-closed/validator-gap/case-B-consumed-after-phase-failure-control.stderr"
+  ],
+  "evidence_log_hashes": [
+    {
+      "path": "/tmp/opencode/skill-sql-fail-closed/baseline/package_contract.log",
+      "sha256": "146ff59bad226be21340b5e3713338203befad6bf725d7273fa80d465955e2c1"
+    },
+    {
+      "path": "/tmp/opencode/skill-sql-fail-closed/baseline/protocol_contract.log",
+      "sha256": "a600305668219d78735654cf8c1db3ee5b5cdfab566bc75b25edd9468ebe10a5"
+    },
+    {
+      "path": "/tmp/opencode/skill-sql-fail-closed/logs/01-openspec-validate-strict-pre-apply.log",
+      "sha256": "cb63ddee9f99010f7086a63dc08b10ff7220960fd160bb420977b0996f0f4b9a"
+    },
+    {
+      "path": "/tmp/opencode/skill-sql-fail-closed/logs/02-focused-protocol-RED-before-docs.log",
+      "sha256": "850fad63063695025448601fad069b221d6c59f4fdaa9e7df0d675ea191b51c3"
+    },
+    {
+      "path": "/tmp/opencode/skill-sql-fail-closed/logs/03-focused-protocol-GREEN-attempt1.log",
+      "sha256": "046fbaf49a4a9994ccbe5b263ad7987ad031898f4f33d5e0c8449458c4261d8d"
+    },
+    {
+      "path": "/tmp/opencode/skill-sql-fail-closed/logs/03-focused-protocol-GREEN-attempt2.log",
+      "sha256": "b27a414aba0801a6df5202f5ba42b8b8647a890101aef83fc713944649553030"
+    },
+    {
+      "path": "/tmp/opencode/skill-sql-fail-closed/logs/03-focused-protocol-GREEN.log",
+      "sha256": "6a7f06b66deacb9ccbed7a6cc0178c718bd89461742e94bba1a6cce850ab7795"
+    },
+    {
+      "path": "/tmp/opencode/skill-sql-fail-closed/logs/03b-focused-protocol-GREEN-verbose.log",
+      "sha256": "11fc831411a89c75672b06c7e10d61459f37c4f68f4368295496b8ed5c3e12fd"
+    },
+    {
+      "path": "/tmp/opencode/skill-sql-fail-closed/logs/03c-focused-protocol-GREEN-unittest.log",
+      "sha256": "f9f661171a47fdebc1b381e95462c070161dc88153478605529c8b95d186e37c"
+    },
+    {
+      "path": "/tmp/opencode/skill-sql-fail-closed/logs/04-mutation-check.log",
+      "sha256": "f87f4c5325828c62e92077931a6928f3231bfa24c391b2fce13c9d6041447009"
+    },
+    {
+      "path": "/tmp/opencode/skill-sql-fail-closed/logs/05-focused-package-contract-post-edit.log",
+      "sha256": "146ff59bad226be21340b5e3713338203befad6bf725d7273fa80d465955e2c1"
+    },
+    {
+      "path": "/tmp/opencode/skill-sql-fail-closed/logs/06-openspec-validate-strict-post-apply.log",
+      "sha256": "e0ab1478c7873912698c845d146a1265ef72233166b2aad688adb62ba7f65ebe"
+    },
+    {
+      "path": "/tmp/opencode/skill-sql-fail-closed/logs/07-final-focused-A-protocol.log",
+      "sha256": "4ed4629c6166d98f78c9184b97c2dfa61dfbe282a90ce2ee873b817dcd3cb2a6"
+    },
+    {
+      "path": "/tmp/opencode/skill-sql-fail-closed/logs/07b-final-focused-A-verbose.log",
+      "sha256": "a71cfcb8280254b30e9897d1762daba84ef7e456695c1970b08fc1d8767a1739"
+    },
+    {
+      "path": "/tmp/opencode/skill-sql-fail-closed/logs/08-final-focused-B-package-contract.log",
+      "sha256": "146ff59bad226be21340b5e3713338203befad6bf725d7273fa80d465955e2c1"
+    },
+    {
+      "path": "/tmp/opencode/skill-sql-fail-closed/logs/09-final-mutation-check.log",
+      "sha256": "d7dabc7e7c2f983987c2a2462fdd3fad92c5eb8bc24faccd3a42e8ccec0c9e53"
+    },
+    {
+      "path": "/tmp/opencode/skill-sql-fail-closed/mutation_check.py",
+      "sha256": "eb54672a1688069069d00c9af131b7fa7e2b682f71e5abe137fce57a8c652cdb"
+    },
+    {
+      "path": "/tmp/opencode/skill-sql-fail-closed/validator-gap/case-A-consumed-stopped-before-migration.exitcode.txt",
+      "sha256": "cf205dbb8cea84897b488abcc281bf96698d5e94b1096b16657b4caba9082a22"
+    },
+    {
+      "path": "/tmp/opencode/skill-sql-fail-closed/validator-gap/case-A-consumed-stopped-before-migration.json",
+      "sha256": "a6edee9ad8125d5fdaf2891b1916783b4296903171ded33fc5bb0617f4d7c873"
+    },
+    {
+      "path": "/tmp/opencode/skill-sql-fail-closed/validator-gap/case-A-consumed-stopped-before-migration.report.json",
+      "sha256": "d7e8c4c8275e23b5d5bb05e278936587c4f3853f598bb855d3a80faeadd4f3d6"
+    },
+    {
+      "path": "/tmp/opencode/skill-sql-fail-closed/validator-gap/case-A-consumed-stopped-before-migration.stderr",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "/tmp/opencode/skill-sql-fail-closed/validator-gap/case-B-consumed-after-phase-failure-control.exitcode.txt",
+      "sha256": "19eaf43821a7660ec323a87c8457bf74823beb296c39f5e01aa8a683aa50f061"
+    },
+    {
+      "path": "/tmp/opencode/skill-sql-fail-closed/validator-gap/case-B-consumed-after-phase-failure-control.json",
+      "sha256": "2e8f5a9cf9b634e26db2b4dc04d6fa03a88b955e0ba24ccb09808ca55ab8e2d3"
+    },
+    {
+      "path": "/tmp/opencode/skill-sql-fail-closed/validator-gap/case-B-consumed-after-phase-failure-control.report.json",
+      "sha256": "6661d1b1a7c5db1dbf33ac6ccf1f1be37607651352bd46fe524de5f750ed2617"
+    },
+    {
+      "path": "/tmp/opencode/skill-sql-fail-closed/validator-gap/case-B-consumed-after-phase-failure-control.stderr",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    }
+  ],
+  "strict_return_validation": {
+    "command": "cd /opt/code/skill/skills/business/product-prd-generator && uv run --no-sync python -m product_prd_generator.implementation_return_report <return.json>",
+    "evidence_log": "/tmp/opencode/skill-sql-fail-closed/logs/10-receipt-strict-validation.log",
+    "note": "the exit code and report for the final bytes of this return are in the evidence log; this field deliberately does not embed its own result"
+  },
+  "evidence_directory": "/tmp/opencode/skill-sql-fail-closed",
+  "package_consumed": true,
+  "review_status": "pending"
+}

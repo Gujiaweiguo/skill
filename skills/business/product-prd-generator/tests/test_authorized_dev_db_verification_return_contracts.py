@@ -24,6 +24,7 @@ from __future__ import annotations
 import copy
 import json
 import os
+from pathlib import Path
 from typing import Any, Final
 
 import pytest
@@ -619,6 +620,7 @@ def test_preflight_blocked_must_have_no_effects_or_migrations() -> None:
 
 @pytest.mark.parametrize("point,consumed", [
     ("preflight-blocked", True),
+    ("first-db-command", False),
     ("first-side-effect", False),
     ("runtime-start", False),
 ])
@@ -708,3 +710,391 @@ def test_cli_exit_code_reflects_dev_db_violations(
     bad_legacy = copy.deepcopy(_LEGACY_RETURN)
     bad_legacy["schema_version"] = "9.9"
     assert run(bad_legacy) == 1
+
+
+# ---------------------------------------------------------------------------
+# 「已消费、迁移未启动」回执分支（change support-authorized-dev-db-pre-migration-
+# stop-return，契约 v2.6）：消费点统一为 first-db-command；stop_stage 与消费点
+# 分别登记；该分支不得携带迁移启动后的事实。
+# ---------------------------------------------------------------------------
+
+_STOP_BRANCH_HASH: Final = "d6051828bcfb0d71b36b47bae7a08a68b33db611fe7209eda303167ed78d21fe"
+
+
+def _pre_migration_stop_return(**overrides: Any) -> dict[str, Any]:
+    """消费点=first-db-command、迁移未启动的完备停止分支回执基线。"""
+    raw = _base_dev_db_return(return_id="RET-ADB-PRE-MIGRATION-STOP")
+    cv = raw["authorized_dev_db_verification"]
+    cv.update(
+        result="failed",
+        consumption_point="first-db-command",
+        stop_stage="db-identity-check",
+        applied_migrations=[],
+        effects=[],
+        commands=[
+            {
+                "command": "psql -X -v ON_ERROR_STOP=1 -At -f sql/u01-identity.sql",
+                "exit_code": 3,
+                "resource_id": AUTHORIZED_RESOURCE,
+                "identity": "role=lnkcre_dev_executor",
+                "unit": "u01-identity",
+            }
+        ],
+        observations=[
+            {
+                "resource_id": AUTHORIZED_RESOURCE,
+                "phase": "before",
+                "unit": "u01-identity",
+                "exit_code": 3,
+            }
+        ],
+        evidence_hashes=[
+            {
+                "algorithm": "sha256",
+                "value": _STOP_BRANCH_HASH,
+                "unit": "u01-identity",
+                "kind": "stderr",
+            }
+        ],
+    )
+    ledger_overrides = overrides.pop("ledger", {})
+    cv.update(ledger_overrides)
+    raw.update(overrides)
+    return raw
+
+
+def _original_gap_shape_return() -> dict[str, Any]:
+    """原始缺口样例形态（case A）：first-side-effect、已消费、迁移未启动、无 stop_stage。"""
+    raw = _pre_migration_stop_return(return_id="RET-ADB-GAP-SHAPE")
+    cv = raw["authorized_dev_db_verification"]
+    cv.pop("stop_stage")
+    cv["consumption_point"] = "first-side-effect"
+    return raw
+
+
+def test_original_gap_shape_keeps_two_original_violations_then_passes() -> None:
+    raw = _original_gap_shape_return()
+    violations = authorized_dev_db_verification_return_violations(raw)
+    assert any("已消费回执必须登记" in v for v in violations)
+    assert any("缺少 'after'" in v for v in violations)
+    # 补上显式状态与证据后（first-db-command + stop_stage）通过
+    fixed = _pre_migration_stop_return()
+    assert authorized_dev_db_verification_return_violations(fixed) == []
+
+
+def test_pre_migration_stop_fixture_passes_schema_protocol_and_cli(
+    tmp_path: pytest.Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    raw = _pre_migration_stop_return()
+    assert _validate(SCHEMA_NAME, raw) == []
+    assert authorized_dev_db_verification_return_violations(raw) == []
+    path = tmp_path / "return.json"
+    path.write_text(json.dumps(raw, ensure_ascii=False), encoding="utf-8")
+    capsys.readouterr()
+    assert report_mod.main([str(path)]) == 0
+    report = strict_validation_report(raw)
+    assert report["authorized_dev_db_verification"] == {"present": True, "violations": []}
+
+
+def test_each_pre_migration_stop_stage_passes() -> None:
+    for stage in ("db-identity-check", "migration-version-precondition", "before-snapshot"):
+        raw = _pre_migration_stop_return(ledger={"stop_stage": stage})
+        assert _validate(SCHEMA_NAME, raw) == [], stage
+        assert authorized_dev_db_verification_return_violations(raw) == [], stage
+
+
+def test_schema_enums_match_validator_vocabularies() -> None:
+    from product_prd_generator.implementation_return_compat import (  # noqa: E402
+        AUTHORIZED_DEV_DB_CONSUMPTION_POINTS,
+        AUTHORIZED_DEV_DB_PRE_MIGRATION_STOP_STAGES,
+    )
+
+    schema = json.loads(
+        (Path(__file__).resolve().parents[1] / "references" / "product-governance" / SCHEMA_NAME)
+        .read_text(encoding="utf-8")
+    )
+    adb = schema["properties"]["authorized_dev_db_verification"]["properties"]
+    assert adb["consumption_point"]["enum"] == list(AUTHORIZED_DEV_DB_CONSUMPTION_POINTS)
+    assert adb["stop_stage"]["enum"] == list(AUTHORIZED_DEV_DB_PRE_MIGRATION_STOP_STAGES)
+
+
+def test_schema_rejects_wild_stop_stage() -> None:
+    raw = _pre_migration_stop_return(ledger={"stop_stage": "migration-executed"})
+    assert any("migration-executed" in e for e in _validate(SCHEMA_NAME, raw))
+
+
+def test_stop_branch_positive_shapes() -> None:
+    # observations=[] 通过（无 after 观测即可，before 允许为空）
+    raw = _pre_migration_stop_return(ledger={"observations": []})
+    assert authorized_dev_db_verification_return_violations(raw) == []
+    # 部分 before 取证（失败发生在完整 before 快照之前）：保留实际取得的证据
+    raw = _pre_migration_stop_return(
+        ledger={
+            "observations": [{"resource_id": AUTHORIZED_RESOURCE, "phase": "before"}]
+        }
+    )
+    assert authorized_dev_db_verification_return_violations(raw) == []
+    # 常规形态 + first-db-command + 000352/up + before/after：已消费迁移分支照旧通过
+    regular = _base_dev_db_return()
+    regular["authorized_dev_db_verification"]["consumption_point"] = "first-db-command"
+    assert authorized_dev_db_verification_return_violations(regular) == []
+    # 常规形态 first-db-command 无 after 观测或空 migrations：维持原判定（失败）
+    no_after = copy.deepcopy(regular)
+    no_after["authorized_dev_db_verification"]["observations"] = [
+        {"resource_id": AUTHORIZED_RESOURCE, "phase": "before"}
+    ]
+    assert any("缺少 'after'" in v for v in authorized_dev_db_verification_return_violations(no_after))
+    empty_migrations = copy.deepcopy(regular)
+    empty_migrations["authorized_dev_db_verification"]["applied_migrations"] = []
+    assert any(
+        "已消费回执必须登记" in v
+        for v in authorized_dev_db_verification_return_violations(empty_migrations)
+    )
+
+
+def _mutate_gap(raw: dict[str, Any]) -> dict[str, Any]:
+    return copy.deepcopy(raw)
+
+
+@pytest.mark.parametrize("case,fragment", [
+    ("package_consumed_false", "package_consumed"),
+    ("result_passed", "只能为 'blocked' 或 'failed'"),
+    ("result_partial", "只能为 'blocked' 或 'failed'"),
+    ("stop_stage_removed", "已消费回执必须登记"),
+    ("stop_stage_none", "stop_stage: 野值"),
+    ("stop_stage_empty", "stop_stage: 野值"),
+    ("stop_stage_migration", "stop_stage: 野值"),
+    ("stop_stage_after_observation", "stop_stage: 野值"),
+    ("stop_stage_completed", "stop_stage: 野值"),
+    ("point_preflight_blocked", "仅适用于"),
+    ("point_first_side_effect", "仅适用于"),
+    ("point_runtime_start", "仅适用于"),
+    ("applied_migrations_non_empty", "不得登记任何 migration"),
+    ("effects_non_empty", "不得记录任何迁移效果"),
+    ("after_observation", "不得携带 'after' 取证"),
+    ("failed_exit_code_zero", "缺少失败证据"),
+    ("failed_exit_code_null", "缺少失败证据"),
+    ("failed_command_without_unit", ".unit"),
+    ("evidence_hashes_empty", "证据哈希"),
+    ("evidence_unit_mismatch", "证据哈希"),
+])
+def test_stop_branch_negatives_rejected(case: str, fragment: str) -> None:
+    raw = _mutate_gap(_pre_migration_stop_return())
+    cv = raw["authorized_dev_db_verification"]
+    if case == "package_consumed_false":
+        raw["package_consumed"] = False
+    elif case == "result_passed":
+        cv["result"] = "passed"
+    elif case == "result_partial":
+        cv["result"] = "partial"
+    elif case == "stop_stage_removed":
+        cv.pop("stop_stage")
+    elif case == "stop_stage_none":
+        cv["stop_stage"] = None
+    elif case == "stop_stage_empty":
+        cv["stop_stage"] = ""
+    elif case == "stop_stage_migration":
+        cv["stop_stage"] = "migration"
+    elif case == "stop_stage_after_observation":
+        cv["stop_stage"] = "after-observation"
+    elif case == "stop_stage_completed":
+        cv["stop_stage"] = "completed"
+    elif case == "point_preflight_blocked":
+        cv["consumption_point"] = "preflight-blocked"
+    elif case == "point_first_side_effect":
+        cv["consumption_point"] = "first-side-effect"
+    elif case == "point_runtime_start":
+        cv["consumption_point"] = "runtime-start"
+    elif case == "applied_migrations_non_empty":
+        cv["applied_migrations"] = [
+            {"version": "000352", "direction": "up", "identity": "r", "exit_code": 0}
+        ]
+    elif case == "effects_non_empty":
+        cv["effects"] = [
+            {
+                "resource_id": AUTHORIZED_RESOURCE,
+                "identity": "role=lnkcre_dev_executor",
+                "operation": "migration-up",
+                "target": AUTHORIZED_RESOURCE,
+            }
+        ]
+    elif case == "after_observation":
+        cv["observations"] = [
+            {"resource_id": AUTHORIZED_RESOURCE, "phase": "before", "unit": "u01-identity"},
+            {"resource_id": AUTHORIZED_RESOURCE, "phase": "after", "evidence_hash": "sha256:bbb"},
+        ]
+    elif case == "failed_exit_code_zero":
+        cv["commands"][0]["exit_code"] = 0
+    elif case == "failed_exit_code_null":
+        cv["commands"][0]["exit_code"] = None
+    elif case == "failed_command_without_unit":
+        cv["commands"][0].pop("unit")
+    elif case == "evidence_hashes_empty":
+        cv["evidence_hashes"] = []
+    elif case == "evidence_unit_mismatch":
+        cv["evidence_hashes"] = [
+            {
+                "algorithm": "sha256",
+                "value": _STOP_BRANCH_HASH,
+                "unit": "u02-version",
+                "kind": "stderr",
+            }
+        ]
+    violations = authorized_dev_db_verification_return_violations(raw)
+    assert any(fragment in v for v in violations), (case, violations)
+
+
+def test_stop_branch_package_consumed_missing_rejected() -> None:
+    raw = _pre_migration_stop_return()
+    raw.pop("package_consumed")
+    assert any("package_consumed" in v and "缺失" in v
+               for v in authorized_dev_db_verification_return_violations(raw))
+
+
+def test_cli_exit_codes_for_stop_branch(
+    tmp_path: pytest.Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    def run(raw: dict[str, Any]) -> int:
+        path = tmp_path / "return.json"
+        path.write_text(json.dumps(raw, ensure_ascii=False), encoding="utf-8")
+        capsys.readouterr()
+        return report_mod.main([str(path)])
+
+    # 三个合法回执形态均通过
+    assert run(_pre_migration_stop_return()) == 0
+    assert run(_preflight_blocked_return()) == 0
+    assert run(_base_dev_db_return()) == 0
+    # 每个负例 → 1
+    for case, _fragment in [
+        ("package_consumed_false", None),
+        ("result_passed", None),
+        ("stop_stage_removed", None),
+        ("stop_stage_migration", None),
+        ("applied_migrations_non_empty", None),
+        ("effects_non_empty", None),
+        ("after_observation", None),
+        ("failed_exit_code_zero", None),
+        ("failed_command_without_unit", None),
+        ("evidence_hashes_empty", None),
+        ("evidence_unit_mismatch", None),
+    ]:
+        raw = _mutate_gap(_pre_migration_stop_return())
+        cv = raw["authorized_dev_db_verification"]
+        if case == "package_consumed_false":
+            raw["package_consumed"] = False
+        elif case == "result_passed":
+            cv["result"] = "passed"
+        elif case == "stop_stage_removed":
+            cv.pop("stop_stage")
+        elif case == "stop_stage_migration":
+            cv["stop_stage"] = "migration"
+        elif case == "applied_migrations_non_empty":
+            cv["applied_migrations"] = [
+                {"version": "000352", "direction": "up", "identity": "r", "exit_code": 0}
+            ]
+        elif case == "effects_non_empty":
+            cv["effects"] = [
+                {
+                    "resource_id": AUTHORIZED_RESOURCE,
+                    "identity": "role=lnkcre_dev_executor",
+                    "operation": "migration-up",
+                    "target": AUTHORIZED_RESOURCE,
+                }
+            ]
+        elif case == "after_observation":
+            cv["observations"] = [
+                {"resource_id": AUTHORIZED_RESOURCE, "phase": "after", "evidence_hash": "s"},
+            ]
+        elif case == "failed_exit_code_zero":
+            cv["commands"][0]["exit_code"] = 0
+        elif case == "failed_command_without_unit":
+            cv["commands"][0].pop("unit")
+        elif case == "evidence_hashes_empty":
+            cv["evidence_hashes"] = []
+        elif case == "evidence_unit_mismatch":
+            cv["evidence_hashes"] = [
+                {"algorithm": "sha256", "value": _STOP_BRANCH_HASH, "unit": "u02-version"}
+            ]
+        assert run(raw) == 1, case
+
+
+@pytest.mark.parametrize("case, diagnostic", [
+    ("null-result", "只能为 'blocked' 或 'failed'"),
+    ("missing-hash-value", "证据哈希"),
+    ("dbops-migrate", "迁移命令已登记"),
+    ("alembic-upgrade", "迁移命令已登记"),
+])
+def test_stop_branch_rejects_contradictory_or_incomplete_evidence(
+    case, diagnostic, tmp_path, capsys,
+) -> None:
+    raw = _pre_migration_stop_return()
+    ledger = raw["authorized_dev_db_verification"]
+    if case == "null-result":
+        ledger["result"] = None
+    elif case == "missing-hash-value":
+        ledger["evidence_hashes"][0].pop("value")
+    else:
+        command = {
+            "dbops-migrate": "go run ./cmd/dbops migrate",
+            "alembic-upgrade": "uv run alembic upgrade 000352",
+        }[case]
+        ledger["commands"].append({"command": command, "identity": "stand-in", "exit_code": 1,
+                                   "unit": "migration-attempt"})
+        ledger["evidence_hashes"].append({"unit": "migration-attempt", "algorithm": "sha256",
+                                          "value": _STOP_BRANCH_HASH})
+    path = tmp_path / "return.json"
+    path.write_text(json.dumps(raw), encoding="utf-8")
+    assert report_mod.main([str(path)]) == 1
+    violations = json.loads(capsys.readouterr().out)["authorized_dev_db_verification"]["violations"]
+    assert any(diagnostic in violation for violation in violations), violations
+
+
+@pytest.mark.parametrize("variant, expected", [
+    ("valid", 0),
+    ("missing-result", 1),
+    ("missing-reason", 1),
+    ("blank-reason", 1),
+    ("missing-evidence", 1),
+    ("wrong-unit", 1),
+    ("migration-started", 1),
+])
+def test_stop_after_zero_exit_version_mismatch(
+    variant: str, expected: int, tmp_path, capsys,
+) -> None:
+    raw = _pre_migration_stop_return()
+    ledger = raw["authorized_dev_db_verification"]
+    ledger["stop_stage"] = "migration-version-precondition"
+    command = ledger["commands"][0]
+    command.update(command="stand-in version query", unit="version-check", exit_code=0,
+                   verification_result="failed", failure_reason="expected 000351, observed 000350")
+    ledger["observations"] = [{"phase": "before", "unit": "version-check",
+                               "expected_version": "000351", "observed_version": "000350"}]
+    ledger["evidence_hashes"][0]["unit"] = "version-check"
+    if variant == "missing-result":
+        del command["verification_result"]
+    elif variant == "missing-reason":
+        del command["failure_reason"]
+    elif variant == "blank-reason":
+        command["failure_reason"] = "  "
+    elif variant == "missing-evidence":
+        ledger["evidence_hashes"] = []
+    elif variant == "wrong-unit":
+        ledger["evidence_hashes"][0]["unit"] = "different-check"
+    elif variant == "migration-started":
+        ledger["commands"].append({"command": "dbops migrate", "identity": "stand-in", "exit_code": 0})
+    path = tmp_path / "return.json"
+    path.write_text(json.dumps(raw), encoding="utf-8")
+    assert report_mod.main([str(path)]) == expected
+    violations = json.loads(capsys.readouterr().out)["authorized_dev_db_verification"]["violations"]
+    diagnostic = {
+        "missing-result": "verification_result=failed",
+        "missing-reason": "failure_reason",
+        "blank-reason": "failure_reason",
+        "missing-evidence": "证据哈希",
+        "wrong-unit": "证据哈希",
+        "migration-started": "迁移命令已登记",
+    }.get(variant)
+    if diagnostic:
+        assert any(diagnostic in violation for violation in violations), violations
+    else:
+        assert violations == []
