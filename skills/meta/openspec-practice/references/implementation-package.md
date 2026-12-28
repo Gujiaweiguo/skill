@@ -279,6 +279,21 @@ fail-closed 反例（四类，均阻断在副作用前）：
 
 **标准项目侧入口**：项目仓会话收到 released 包后，一行触发「**执行实施包 <绝对路径>**」，由 `implementation-package-execution` skill（项目仓侧标准执行入口）驱动全流程（四要素校验 → preflight → 权限宣告 → 波次执行 → return 回执）。历史上的「启动用长提示词」模式**降级为可选回退**：仅在目标仓未接入标准 skill 时使用；推荐迁移路径 = 目标仓接入 `implementation-package-execution` 软链后，一律改用一行触发。**出包会话的默认义务**：released 交付时必须同时输出交接包路径与项目仓启动段（已接入 skill 用一行触发，未接入用完整回退提示词），不得只交付包本体。
 
+## 会话级推送授权提示词（v2.10，不归档）
+
+适用：目标仓有已提交未推送的内容，或需要先提交回执再推送，而本次动作只有 commit 与 push（无代码、spec、数据库变更）时，不出正式实施包，由 Docs 会话在会话内渲染本提示词，交目标仓发布会话执行。启动段不归档（与硬规则 6 一致）；权威记录是目标仓提交本身加仓外证据根的 `RESULT.json`。实证：`lnkretail-receipt-commit-and-push-20261227`（项目会话 8 步执行、零停止条件；Docs 只读验收 20 项通过）。
+
+必备字段：
+
+1. **批次标识与证据根**：`<产品>-<动作>-<日期>`；证据根写明仓外持久目录 `/opt/code/logs/<批次标识>/`。
+2. **Owner 决策与授权（权限位）**：提交授权（限定文件清单）；推送授权（仅 `origin` 的 `refs/heads/main`，以执行时 HEAD 完整 SHA 为上界、显式 SHA 作 refspec）；不授予清单（force、rebase、amend、改写历史、tag、archive、spec sync、代码/数据库/进程、在仓内新增清单外文件，含 post-push note 与 `push_evidence` 回填）；生效条件（Owner 转发即生效，目标仓仍按其权限位逐项 ask）。
+3. **基线锚点（只读采集，执行前逐项复核）**：HEAD、upstream SHA、behind/ahead、已跟踪文件状态、hooks、未推送提交的全 SHA 清单（自旧到新）、待提交文件的全路径与 SHA-256、Docs 侧镜像提交（仅供交叉核对）。
+4. **执行步骤与闸门**：建证据根 → `git fetch` 后断言 HEAD、upstream、ahead 与未推送提交集合逐行相同 → `sha256sum --strict -c` 核对待提交字节 → 逐文件 `git add`、暂存集恰为清单、普通 `git commit`、断言提交只含清单文件且 blob 字节等于清单 → 推送前再次 `fetch`，behind 为 0，待推集合恰为「基线提交 + 本次新提交」 → `git push origin <H>:refs/heads/main` → 推送后 `ls-remote` 等于 `H`、`git rev-list --count @{u}..HEAD` 为 0、逐提交 `git merge-base --is-ancestor` → 写 `RESULT.json`、`README.md`、`SHA256SUMS`。
+5. **停止条件**：提交集合与快照不符、任一文件哈希不符、已跟踪文件有改动、自查发现敏感值、fetch 或 push 的认证与网络失败、non-fast-forward、hooks 失败。一律不修改、不绕过、不重试（不得改用 force），保留现场并回报 Owner 裁定推送范围。
+6. **回执要求**：`RESULT.json`（`head_before`/`head_after`、`origin_main_before`/`origin_main_after`、`pushed_commits`、回执提交与文件清单、各闸门退出码、`status: PUSHED|STOPPED`、`stop_reason`；未执行的字段不得用 `null`，填 `not-run` 或 `not-reached`）加一段回复摘要；证据不得含秘密。
+
+与上文 `push_evidence` 行一致：按实际仓态核验，不按授权快照盲推；执行会话单独提交回执，使「实际 ahead = 授权清单 + 本次新提交数」属预期形态。
+
 ## 包体骨架（复制后填写）
 
 ```markdown
@@ -427,3 +442,4 @@ fail-closed 反例（四类，均阻断在副作用前）：
 | v2.7 | 2026-12-27 | 批次执行效率规则新增第 10 条（产品特有门禁副作用约定显式进包 + 受保护未跟踪证据哈希快照）：依据 lnkcard `lnkcard-h5-store-issue-create-20261227` 实施回执 HIC-INC-5 与 Docs 回执核验的根因分析（容量计量重定向约定未进包，两份未跟踪计量工件被覆写）；只新增出包要求，不改变既有执行模式、语义矩阵与权限语义 |
 | v2.8 | 2026-12-27 | 形状红线新增「路径字段必须可直接解析」（复利工程 user-approved；依据 lnkmember `lnkmember-revoked-approval-denied-audit-push-cleanup-20261227` 回执及 Docs 审核记录）：生成脚本对 sha256sum 清单行固定偏移切片致 47/47 路径畸形、`value` 全对、严格校验未拦截；补按首个双空格切分的派生规则、执行侧与 docs 吸收侧逐条存在性核对、数值字段登记为 JSON 数值 |
 | v2.9 | 2026-12-27 | 批次执行效率规则新增第 11 条（包内清单类注文必须由脚本实算；复利工程 user-approved）：依据 lnkmember `lnkmember-revoked-approval-denied-audit-push-cleanup-20261227` 包 §5 注文「5 副本 + 7 边车」与实测 6 + 6 的偏差——签发前比对输出被截断、注文按预期写成；哈希表正确，由执行方 preflight 发现 |
+| v2.10 | 2026-12-27 | 新增「会话级推送授权提示词（不归档）」小节（复利工程 user-approved；依据 `lnkretail-receipt-commit-and-push-20261227`：项目会话按提示词 8 步执行、零停止条件，Docs 只读验收 20 项通过）：只含 commit 与 push 的会话级交接不出正式包；提示词须含批次标识与仓外证据根、权限位与不授予清单、只读基线锚点、逐步闸门（提交集合相等、字节清单、显式 SHA refspec、推送后归零）、停止条件与 `RESULT.json` 回执要求 |
