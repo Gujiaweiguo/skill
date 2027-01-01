@@ -26,22 +26,34 @@ migration 000352/up 的窄授权核验）时，协议级跨字段条件由
 承担，与 controlled 分支完全隔离——controlled/legacy 回执该段 present 恒为
 False，行为不变。
 
-CLI（退出码语义：source 是裁决输入；受控核验/授权开发库核验协议级违约同样计入
-失败）::
+第六段 ``lnkreport_r2_fuse_verification``（implementation-package
+lnkreport-r2-fuse-executor-support-20270101；探针草案 §3 A 追加 /2）：
+回执触发 lnkreport-r2-fuse-verification 分支（LnkReport R2 单次 FUSE 探针
+的独立核验分支）时，协议级跨字段条件由
+``implementation_return_compat.lnkreport_r2_fuse_verification_return_violations``
+承担（按 ``executor_protocol_version`` 精确分发：/1 历史单门形态与 /2 本批
+两道准入门形态，无分发回退），与既有两分支完全隔离——legacy / controlled /
+authorized 回执该段 present 恒为 False，行为不变。
+
+CLI（退出码语义：source 是裁决输入；受控核验/授权开发库核验/FUSE 核验协议级
+违约同样计入失败）::
 
     uv run python -m product_prd_generator.implementation_return_report <return.json>
 
     0 = source 严格校验通过（即使 normalized 另有结果），且无 controlled /
-        authorized-dev-db 协议级违约
+        authorized-dev-db / lnkreport-r2-fuse 协议级违约
     1 = source 严格校验失败（即使 normalized 通过，也不冒称源件通过）；或回执触发
-        controlled-verification / authorized-dev-db-verification 分支且存在协议级
-        违约（见 strict_validation_report）
+        controlled-verification / authorized-dev-db-verification /
+        lnkreport-r2-fuse-verification 分支且存在协议级违约（见
+        strict_validation_report）
     2 = 依赖缺失 / 输入文件不可读或非 object 等操作性错误
 
-legacy 回执（不带 ``controlled_verification`` / ``authorized_dev_db_verification``，
+legacy 回执（不带 ``controlled_verification`` /
+``authorized_dev_db_verification`` / ``lnkreport_r2_fuse_verification``，
 ``execution_mode`` 既非 ``controlled-verification`` 也非
-``authorized-dev-db-verification``，且 ``executor_protocol_version`` 不是
-``authorized-dev-db-verification/1``）不触发两个新分支，退出码行为不变。
+``authorized-dev-db-verification`` 也非 ``lnkreport-r2-fuse-verification``，
+且 ``executor_protocol_version`` 不在这三个分支版本内）不触发三个新分支，退出
+码行为不变。
 """
 
 from __future__ import annotations
@@ -57,6 +69,8 @@ from product_prd_generator.implementation_return_compat import (
     authorized_dev_db_verification_return_violations,
     controlled_verification_branch_engaged,
     controlled_verification_return_violations,
+    lnkreport_r2_fuse_verification_branch_engaged,
+    lnkreport_r2_fuse_verification_return_violations,
     normalize_implementation_return,
 )
 
@@ -188,7 +202,8 @@ def strict_validation_report(raw: dict[str, Any]) -> dict[str, Any]:
                                                           "source_value", "view_value"}, …]},
           "normalized": {"ok", "error_count", "errors": […]},
           "controlled_verification": {"present", "violations": […]},  # 受控分支协议级跨字段条件，与 schema 分离
-          "authorized_dev_db_verification": {"present", "violations": […]}  # 授权开发库核验分支，与 schema 及受控分支均分离
+          "authorized_dev_db_verification": {"present", "violations": […]},  # 授权开发库核验分支，与 schema 及受控分支均分离
+          "lnkreport_r2_fuse_verification": {"present", "violations": […]}  # LnkReport R2 FUSE 核验分支，与 schema 及前两分支均分离
         }
 
     ``controlled_verification.present`` 表示回执触发了 controlled-verification
@@ -236,6 +251,16 @@ def strict_validation_report(raw: dict[str, Any]) -> dict[str, Any]:
             "present": authorized_dev_db_verification_branch_engaged(raw),
             "violations": authorized_dev_db_verification_return_violations(raw),
         },
+        # lnkreport-r2-fuse-verification 分支（implementation-package
+        # lnkreport-r2-fuse-executor-support-20270101）：协议级跨字段条件单独
+        # 成段，与 JSON schema 校验明确分离（schema 只验形态与词表、字段全
+        # optional）。以 source（原始回执）为裁决输入；legacy / controlled /
+        # authorized 回执 present=False、violations 恒空，报告语义不变；本分支
+        # 信号同样不改变前两段的触发判定（三分支完全隔离）。
+        "lnkreport_r2_fuse_verification": {
+            "present": lnkreport_r2_fuse_verification_branch_engaged(raw),
+            "violations": lnkreport_r2_fuse_verification_return_violations(raw),
+        },
     }
 
 
@@ -278,9 +303,11 @@ def main(argv: list[str] | None = None) -> int:
     # 否则「发射前以退出码为准」的守卫会放行违约回执。
     controlled = report["controlled_verification"]
     dev_db = report["authorized_dev_db_verification"]
+    fuse = report["lnkreport_r2_fuse_verification"]
     failed = not report["source"]["ok"] or (
         (controlled["present"] and bool(controlled["violations"]))
         or (dev_db["present"] and bool(dev_db["violations"]))
+        or (fuse["present"] and bool(fuse["violations"]))
     )
     return 1 if failed else 0
 

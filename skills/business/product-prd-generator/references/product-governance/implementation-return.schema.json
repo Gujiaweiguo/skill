@@ -359,6 +359,219 @@
       },
       "additionalProperties": true
     },
+    "lnkreport_r2_fuse_verification": {
+      "$comment": "lnkreport-r2-fuse-verification 回执扩展（implementation-package lnkreport-r2-fuse-executor-support-20270101，LnkReport R2 单次 FUSE 探针的独立核验分支）：仅当回执来自 lnkreport-r2-fuse-verification 执行分支（限定批次 lnkreport-r2-v3-fuse-isolation-probe-20270101，专属证据根 /opt/code/logs/lnkreport-r2-v3-fuse-isolation-probe-20270101-project，固定助手 /usr/bin/fusermount3，设备 /dev/fuse，项目路径 /opt/code/lnkreport 非写资源）时携带。两个版本形态：/1 历史回执（单门 claim-recorded 消费点）；/2 本批两道准入门（探针草案 §3 A：gate1 只读预检→持久排他占位，gate2 创建→绑定核验→至多一次放行，分发按版本精确匹配、无回退）。schema 层全字段 optional、只声明形态：模式/版本/台账一致性、冻结面逐字匹配（package_id/helper/device/evidence_root/protocol_shape）、product_id 绑定 lnkreport、三态与 package_consumed 一致性、门结果与 placeholder/gate2 存在性、gate2 被拒零助手调用、占位不可重用（并发/重启）、资源声明/观测分离且匹配、挂载路径限证据根内、效果仅 mount/unmount、未消费零效果、passed 须完备保护面/回收/正向探针证据、已消费非通过须显式声明残留、禁止 commit/archive/push 声明等跨字段规则由 implementation_return_compat.lnkreport_r2_fuse_verification_return_violations 协议校验与 protocol tests 实施，权限语义不在 schema 散复制。legacy / controlled-verification / authorized-dev-db-verification 模式不带本字段，不受影响；本分支与那两个台账互不触发（完全隔离）。",
+      "type": "object",
+      "properties": {
+        "result": {"enum": ["blocked", "failed", "passed"]},
+        "consumption_point": {"enum": ["preflight-blocked", "claim-recorded"], "$comment": "preflight-blocked = 纯只读预检失败未消费；claim-recorded = 原子排他记录占用执行权（已消费的 claim，不等价于已观测副作用——已消费回执允许零效果如实发射）。"},
+        "blocking_stage": {"type": "string", "minLength": 1},
+        "package_id": {"$comment": "限定批次标识；冻结值由 compat 协议校验 fail-closed，schema 只声明形态。", "type": "string", "minLength": 1},
+        "company_id": {"$comment": "公司标识固定在台账（顶层无既有 company 字段）；冻结值 lanlnk 由 compat 协议校验承担。", "type": "string", "minLength": 1},
+        "helper": {"$comment": "固定助手绝对路径；冻结值 /usr/bin/fusermount3 由 compat 协议校验承担。", "type": "string", "minLength": 1},
+        "device": {"$comment": "设备路径；冻结值 /dev/fuse 由 compat 协议校验承担。", "type": "string", "minLength": 1},
+        "evidence_root": {"$comment": "专属证据根；冻结值由 compat 协议校验承担，挂载路径限此根内。", "type": "string", "minLength": 1},
+        "protocol_shape": {
+          "$comment": "/2 两道门形态标记（探针草案 §3 A，仅本批专用 lnkreport-r2-fuse-verification/2 回执携带）：词表封闭于 two-gate；冻结值由 compat 协议校验 fail-closed，schema 只声明形态。/1 历史回执不携带本字段。",
+          "enum": ["two-gate"]
+        },
+        "consumption_state": {
+          "$comment": "/2 三态严格区分：unconsumed（首门被拒，零副作用零助手调用）/ consumed-zero-mount（占位已记录、第二道门被拒：已消费、零挂载，须如实登记准备效果与残留）/ mounted（第二道门放行恰一次挂载）。与 package_consumed 联动及三态互斥条件由 compat 协议校验承担；/1 历史回执用 consumption_point，不携带本字段。",
+          "enum": ["unconsumed", "consumed-zero-mount", "mounted"]
+        },
+        "gate1": {
+          "$comment": "/2 第一道门（只读预检 → 持久占位）台账：被拒时零命令零效果零残留、blocking_stage 必填；通过时必须伴随 placeholder 与 gate2（存在性条件由 compat 协议校验承担）。",
+          "type": "object",
+          "properties": {
+            "result": {"enum": ["passed", "blocked"]},
+            "blocking_stage": {"type": "string", "minLength": 1},
+            "commands": {"type": "array", "items": {"type": "object", "additionalProperties": true}},
+            "effects": {"type": "array", "items": {"type": "object", "additionalProperties": true}},
+            "residuals": {"type": "array", "items": {"type": "object", "additionalProperties": true}},
+            "cleanup": {"type": "object", "additionalProperties": true}
+          },
+          "additionalProperties": true
+        },
+        "placeholder": {
+          "$comment": "/2 持久排他占位（首门通过后必填）：placeholder_id 不可伪造排他标识；exclusive/persistent 语义（并发或重启不可重用、占位后不得重跑）由 compat 协议校验与占位认领离线替身校验承担。",
+          "type": "object",
+          "properties": {
+            "placeholder_id": {"type": "string", "minLength": 1},
+            "exclusive": {"type": "boolean"},
+            "persistent": {"type": "boolean"}
+          },
+          "additionalProperties": true
+        },
+        "gate2": {
+          "$comment": "/2 第二道门（创建 → 绑定核验 → 至多一次放行）台账：被拒时 helper_invoked 必须为 false（零助手调用，保留占位）、stop_stage 必填、prep_effects 键必填（如实登记准备效果，不得借 preflight-blocked 隐去）；通过时 releases 恰一条（正例只放行一次）、helper_invoked 为 true。跨字段条件由 compat 协议校验承担。",
+          "type": "object",
+          "properties": {
+            "result": {"enum": ["passed", "blocked", "failed"]},
+            "helper_invoked": {"type": "boolean"},
+            "stop_stage": {"type": "string", "minLength": 1},
+            "prep_effects": {
+              "$comment": "门被拒时的准备效果台账（封闭审计形态）：操作封闭于准备面词表（namespace-create/resource-prepare/fd-handoff/bind-verify——mount/unmount 与助手调用不可编码进准备面，效果与命令台账才是挂载面唯一载体）；条目须归属已声明资源并携带非空 detail；与 cleanup/residuals 的相关性由 compat 协议校验承担。",
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "operation": {"enum": ["namespace-create", "resource-prepare", "fd-handoff", "bind-verify"]},
+                  "resource_id": {"type": "string", "minLength": 1},
+                  "detail": {"type": "string", "minLength": 1},
+                  "evidence_path": {"type": "string", "minLength": 1}
+                },
+                "required": ["operation", "resource_id", "detail"],
+                "additionalProperties": false
+              }
+            },
+            "releases": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "mount_path": {"type": "string", "minLength": 1}
+                },
+                "additionalProperties": true
+              }
+            },
+            "binding": {
+              "$comment": "门通过时的绑定与重核证据：namespace_id 等于已声明资源观测身份、mount_path 等于放行记录挂载路径且等于已声明挂载路径资源 identity、parent_mount_id 非空、recheck.verified 严格 true（使用前重核）——相关性条件由 compat 协议校验承担。",
+              "type": "object",
+              "properties": {
+                "namespace_id": {"type": "string", "minLength": 1},
+                "mount_path": {"type": "string", "minLength": 1},
+                "parent_mount_id": {"type": "string", "minLength": 1},
+                "recheck": {
+                  "type": "object",
+                  "properties": {
+                    "verified": {"type": "boolean"}
+                  },
+                  "additionalProperties": true
+                }
+              },
+              "additionalProperties": true
+            }
+          },
+          "additionalProperties": true
+        },
+        "resources": {
+          "$comment": "资源台账：identity 为声明身份、observed_identity 为实测观测身份，二者分离且必须匹配（compat 协议校验承担）；冻结 resource_id 的 identity 逐字等于冻结值。",
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "resource_id": {"type": "string", "minLength": 1},
+              "kind": {"type": "string"},
+              "identity": {"type": "string", "minLength": 1},
+              "observed_identity": {"type": "string", "minLength": 1}
+            },
+            "additionalProperties": true
+          }
+        },
+        "commands": {
+          "$comment": "封闭 argv 结构：argv 为非空字符串列表（argv[0] 绝对路径；助手调用必须逐字为固定 /usr/bin/fusermount3，旗标封闭于 {-u}，恰一个证据根内操作数——由 compat 协议校验承担）；role 封闭词表 host-lead / probe（result=passed 须 probe 角色正向通过）；不做自由文本黑名单。",
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "argv": {"type": "array", "minItems": 1, "items": {"type": "string", "minLength": 1}},
+              "role": {"enum": ["host-lead", "probe"]},
+              "exit_code": {"type": ["integer", "null"]},
+              "resource_id": {"type": "string"},
+              "identity": {"type": "string"}
+            },
+            "additionalProperties": true
+          }
+        },
+        "effects": {
+          "$comment": "唯一例外效果枚举：一次专属挂载（mount）与至多一次普通卸载（unmount）；target 必须规范落在专属证据根内（compat 协议校验承担），固定数量上限同样是 compat 协议级不变量。",
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "resource_id": {"type": "string"},
+              "identity": {"type": "string"},
+              "operation": {"enum": ["mount", "unmount"]},
+              "target": {"type": "string"}
+            },
+            "additionalProperties": true
+          }
+        },
+        "observations": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "resource_id": {"type": "string"},
+              "phase": {"enum": ["before", "after"]},
+              "evidence_hash": {"type": "string"}
+            },
+            "additionalProperties": true
+          }
+        },
+        "cleanup": {
+          "$comment": "回收状态词表含 unproved：回收缺证但如实申报合法（须配合 residuals 显式声明，由 compat 协议校验承担）；result=passed 时只允许 succeeded 且须携带独立证据引用 evidence_path（规范路径落在专属证据根内，compat 协议校验承担）。",
+          "type": "object",
+          "properties": {
+            "status": {"enum": ["not-required", "succeeded", "failed", "partial", "skipped", "unproved"]},
+            "evidence_path": {"type": "string", "minLength": 1},
+            "actions": {"type": "array", "items": {"type": "object", "additionalProperties": true}}
+          },
+          "additionalProperties": true
+        },
+        "residuals": {
+          "$comment": "残留/未知显式声明（回收未证时必填，state 词表封闭）；result=passed 必须为空。",
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "resource_id": {"type": "string", "minLength": 1},
+              "state": {"enum": ["present", "unknown"]},
+              "detail": {"type": "string"}
+            },
+            "additionalProperties": true
+          }
+        },
+        "limits": {"type": "object", "additionalProperties": true},
+        "findings": {
+          "type": "array",
+          "items": {
+            "anyOf": [
+              {"type": "string"},
+              {"type": "object", "additionalProperties": true}
+            ]
+          }
+        },
+        "evidence_hashes": {
+          "$comment": "可稽核证据引用：每条须携带规范 path（落在专属证据根内，compat 协议校验承担，result=passed 时必查）+ 哈希算法与值。",
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "algorithm": {"enum": ["sha256", "sha512"]},
+              "value": {"type": "string", "minLength": 1},
+              "path": {"type": "string", "minLength": 1}
+            },
+            "required": ["algorithm", "value"],
+            "additionalProperties": true
+          }
+        },
+        "protected_surfaces": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "surface": {"type": "string", "minLength": 1},
+              "comparison": {"enum": ["untouched", "deviation"]},
+              "evidence_path": {"type": "string", "minLength": 1, "$comment": "独立证据引用（规范路径落在专属证据根内）；result=passed 时逐条必查（compat 协议校验承担）。"}
+            },
+            "additionalProperties": true
+          }
+        },
+        "deviations": {"type": "array", "items": {"type": "object", "additionalProperties": true}}
+      },
+      "additionalProperties": true
+    },
     "head_revision": {"type": ["string", "null"]},
     "pushed": {"type": "boolean"},
     "commits_ahead_of_origin_main": {"type": ["integer", "null"]},

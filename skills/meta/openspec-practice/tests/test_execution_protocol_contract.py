@@ -10,13 +10,14 @@ Reconciles four sources of truth, all read-only:
 - ``skills/business/product-prd-generator``: shared ``implementation-return.schema.json``
   and the stdlib-only ``implementation_return_compat.py`` protocol validator
 
-The executor is a pure-prompt skill with no runtime code. These tests pin the
+The existing generic modes use a prompt-driven executor. These tests pin the
 protocol *text* that carries the fail-closed rules, so the rules cannot be
 silently deleted or drift from the contract / schema / validator (e.g. the
 supported ``executor_protocol_version`` set, the protected permissions that must
 stay denied, the return ledger fields, and balanced code fences). They do NOT
 exercise executor runtime behaviour: stopping before a connection is enforced by
-the protocol text an agent follows, not by executable code.
+the protocol text an agent follows, not by executable code. The batch-specific
+FUSE admission has its own offline unit tests.
 
 One exception, added by change ``skill-authorized-dev-db-sql-fail-closed``: the
 read-only SQL fail-closed rules of the authorized-dev-db-verification branch are
@@ -209,9 +210,9 @@ class ExecutionProtocolContractTest(unittest.TestCase):
             None,
         )
         self.assertIsNotNone(line, "executor must declare its supported protocol versions")
-        # 同时抓 controlled 与 authorized-dev-db 两种版本形态，并与共享集合对账。
+        # 抓取版本声明并与共享集合对账（包含批次专用协议）。
         declared = set(
-            re.findall(r"`((?:controlled|authorized-dev-db)-verification/\d+)`", line)
+            re.findall(r"`([a-z][a-z0-9-]*-verification/\d+)`", line)
         )
         self.assertTrue(declared, line)
         self.assertEqual(
@@ -230,6 +231,21 @@ class ExecutionProtocolContractTest(unittest.TestCase):
         )
         self.assertIn("任何带副作用命令执行前、任何数据库连接前", line)
         self.assertIn("不落回任何默认分支", line)
+
+    def test_fuse_admission_and_shared_return_protocol_match(self) -> None:
+        path = EXECUTOR_DIR / "scripts" / "lnkreport_r2_fuse_admission.py"
+        spec = importlib.util.spec_from_file_location("fuse_admission_contract", path)
+        assert spec is not None and spec.loader is not None
+        admission = importlib.util.module_from_spec(spec)
+        sys.modules[spec.name] = admission
+        try:
+            spec.loader.exec_module(admission)
+        finally:
+            sys.modules.pop(spec.name)
+        self.assertEqual(admission.VERSION, self.compat.LNKREPORT_R2_FUSE_V2_PROTOCOL_VERSION)
+        self.assertEqual(admission.MODE, self.compat.LNKREPORT_R2_FUSE_VERIFICATION_MODE)
+        self.assertEqual(admission.PACKAGE_ID, self.compat.LNKREPORT_R2_FUSE_PACKAGE_ID)
+        self.assertIn(admission.LEDGER, json.loads(_read(SHARED_SCHEMA))["properties"])
 
     # --- permission boundary (tasks 2.1 / 2.4) ------------------------------
 
